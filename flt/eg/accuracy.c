@@ -62,6 +62,18 @@ int main() {
 	}
 	printf("atan\t%.2f\n", accuracy(min, max));
 
+	for (a = 0.0f, min = FLT_MAX, max = FLT_MIN; a < 1.0f; a += 1.0f/131071.0f) {
+		memcpy(&f, &a, sizeof(float));
+		g = flt_exp2(f);
+		memcpy(&b, &g, sizeof(float));
+		t = exp2(a) - b;
+		if (min > t)
+			min = t;
+		if (max < t)
+			max = t;
+	}
+	printf("exp2-0\t%.2f\n", accuracy(min, max));
+
 	for (a = 1.0f, min = FLT_MAX, max = FLT_MIN; a < 2.0f; a += 1.0f/131071.0f) {
 		memcpy(&f, &a, sizeof(float));
 		g = flt_exp2(f);
@@ -72,7 +84,7 @@ int main() {
 		if (max < t)
 			max = t;
 	}
-	printf("exp2\t%.2f\n", accuracy(min, max));
+	printf("exp2-1\t%.2f\n", accuracy(min, max));
 
 	for (a = 1.0f, min = FLT_MAX, max = FLT_MIN; a < 2.0f; a += 1.0f/131071.0f) {
 		memcpy(&f, &a, sizeof(float));

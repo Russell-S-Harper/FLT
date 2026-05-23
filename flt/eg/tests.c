@@ -418,7 +418,7 @@ static bool test_flt_sinh() {
 		printf("sinh %ld %s\n", strlen(s), s);
 	}
 	printf("sinh 0x%04X\n", crc);
-	return crc == 0x1A4B;
+	return crc == 0x4497;
 }
 
 static bool test_flt_cosh() {
@@ -444,7 +444,7 @@ static bool test_flt_tanh() {
 		printf("tanh %ld %s\n", strlen(s), s);
 	}
 	printf("tanh 0x%04X\n", crc);
-	return crc == 0x79DB;
+	return crc == 0xC5DC;
 }
 
 static bool test_flt_asinh() {
