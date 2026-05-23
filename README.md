@@ -135,14 +135,14 @@ These limitations may be revised as the project evolves:
 
 The worst-case precisions for the default approximations, in decimal digits, are:
 
-   |  fn                 | digits           |
-   |---------------------|------------------|
-   | sin                 | 7.4<sup>†</sup>  |
-   | cos                 | 7.4<sup>†</sup>  |
-   | atan                | 7.1<sup>†</sup>  |
-   | exp2 (0 < |x| < 1)  | 7.2              |
-   | exp2 (1 < [x])      | 6.9              |
-   | log2                | 7.2<sup>†‡</sup> |
+   |  fn                  | digits           |
+   |----------------------|------------------|
+   | sin                  | 7.4<sup>†</sup>  |
+   | cos                  | 7.4<sup>†</sup>  |
+   | atan                 | 7.1<sup>†</sup>  |
+   | exp2 (0 < \|x\| < 1) | 7.2              |
+   | exp2 (1 < \|x\|)     | 6.9              |
+   | log2                 | 7.2<sup>†‡</sup> |
 
 † The maximum precision for FLT would be expected to be 7.2 decimal digits. Note however the ULP is permitted to be inaccurate in standard floating point functions, so instead of compounding errors by comparing FLT values with those from `float` functions, they were compared with those from `double` functions. In summary, `sin` & `cos` are very good, `log2` is satisfactory, and `atan` is “good enough”.
 
