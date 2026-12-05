@@ -980,14 +980,14 @@ function parse_format($format) {
 				$precision .= $char;
 				break;
 			case 'E': case 'e':
-			case 'F': case 'f': 
-			case 'G': case 'g': 
-			case 'l': case 'h': 
+			case 'F': case 'f':
+			case 'G': case 'g':
+			case 'l': case 'h':
 				$mode = 3;
 				$specifier .= $char;
 				break;
 		}
-	}			
+	}
 	return array('lft' => $left, 'pdd' => $padding, 'wdt' => $width, 'sgn' => $signed, 'prc' => $precision, 'spc' => $specifier);
 }
 

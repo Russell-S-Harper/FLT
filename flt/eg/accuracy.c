@@ -23,7 +23,7 @@ int main() {
 	float a, b;
 	double t, min, max;
 	FLT f, g;
- 
+
 	fputs("Func\tDigits\n", stdout);
 
 	for (a = 0.0f, min = FLT_MAX, max = FLT_MIN; a < 6.28318530718f; a += 6.28318530718f/131071.0f) {

@@ -43,6 +43,6 @@ int main() {
 	t += clock();
 	d = (double)t / (double)CLOCKS_PER_SEC;
 	printf("FDIV %5.1F %4.1F\n", 1000.0 / d, 1000000.0 * fabs(1.0 - a / 3.68063304288818));
-	
+
 	return 0;
 }
