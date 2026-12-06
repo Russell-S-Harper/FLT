@@ -8,6 +8,7 @@
 #include "flt-tmp.h"
 
 static FLT flt_tmp_log2_alt(flt_tmp *pt);
+static bool flt_tmp_log2_near_1(flt_tmp *pt);
 
 FLT flt_log2(const FLT f) {
 	FLT result;
@@ -62,22 +63,49 @@ static FLT flt_tmp_log2_alt(flt_tmp *pt) {
 	}
 }
 
+/* Near 1, i.e. |t - 1| < 1/64, use log2(1 + d) = d * Q(d), where d = t - 1 is exact and
+   Q(d) = (1 - d/2 + d^2/3 - d^3/4 + d^4/5 - d^5/6) / log(2); this avoids the cancellation
+   from adding the exponent to the approximation, which loses precision for t just below 1.
+   Returns true if t was replaced with log2(t), otherwise t is unchanged. */
+static bool flt_tmp_log2_near_1(flt_tmp *pt) {
+	static int qs[] = {1, 0, 1, 0, 1, 0};
+	static uint32_t qm[] = {0x7B1C2771, 0x49DDB144, 0x5C551D95, 0x7B1C2771, 0x5C551D95, 0x5C551D95};
+	static int qe[] = {-3, -2, -2, -2, -1, 0};
+	flt_tmp u, v;
+	if ((pt->e == 0 && pt->m - TMP_1 < (TMP_1 >> 6)) || (pt->e == -1 && TMP_2 - pt->m < (TMP_1 >> 5))) {
+		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
+		flt_tmp_add(pt, &u);
+		if (pt->c == E_NORMAL) {
+			flt_tmp_copy(&v, pt);
+			flt_tmp_evaluate(pt, sizeof(qs) / sizeof(int), qs, qm, qe);
+			flt_tmp_multiply(pt, &v);
+		}
+		return true;
+	}
+	return false;
+}
+
 #ifdef	POLY_LOG2
 void flt_tmp_log2(flt_tmp *pt) {
-	/* These correspond to the nonic polynomial:
-		0.00538325528778299t^9 - 0.0815016079263423t^8 + 0.553726323899935t^7 - 2.2263874483398t^6
-		+ 5.88190890593417t^5 - 10.7225754646689t^4 + 13.8105519024431t^3 - 12.7807736607554t^2
-		+ 9.13914622920568t - 3.57947842907196
+	/* For x = t - 1, these correspond to log2(t) = x*q(x), with the nonic polynomial:
+		q(x) = -0.0045820817104844x^9 + 0.0281939071624934x^8 - 0.0813299316498515x^7 + 0.152112337597342x^6
+		- 0.22029472961731x^5 + 0.283681082573632x^4 - 0.359975730443247x^3 + 0.480846080510186x^2
+		- 0.721345971683398x + 1.44269503317962
+	   Using x = t - 1 keeps the coefficients small, so rounding errors are not magnified by
+	   cancellation, and gives log2(1) = 0 exactly
 	*/
-	static int s[] = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1};
-	static uint32_t m[] = {0x5833025A, 0x53752852, 0x46E08112, 0x473E90E4, 0x5E1C4C83,
-				0x55C7D5A5, 0x6E7C02A3, 0x663F0643, 0x491CF8B3, 0x728B1659};
-	static int e[] = {-8, -4, -1, 1, 2, 3, 3, 3, 3, 1};
-	flt_tmp u;
+	static int s[] = {1, 0, 1, 0, 1, 0, 1, 0, 1, 0};
+	static uint32_t m[] = {0x4B12A4C6, 0x737B7453, 0x53482752, 0x4DE1AB17, 0x70CA7886,
+				0x489F52CC, 0x5C275E96, 0x7B18BA8E, 0x5C551097, 0x5C551D8C};
+	static int e[] = {-8, -6, -4, -3, -3, -2, -2, -2, -1, 0};
+	flt_tmp u, v;
 	int exponent;
 	/* Input is expected to be normal and non-negative */
 	if (pt->c != E_NORMAL || pt->s)
 		exit(EXIT_FAILURE);
+	/* Near 1, use a series to avoid cancellation */
+	if (flt_tmp_log2_near_1(pt))
+		return;
 	/* Save the exponent and normalize 1 <= t < 2 */
 	exponent = pt->e;
 	pt->e = 0;
@@ -85,8 +113,13 @@ void flt_tmp_log2(flt_tmp *pt) {
 	if (pt->m == TMP_1)
 		flt_tmp_init_0(pt);
 	/* Approximate using the polynomial */
-	else
+	else {
+		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
+		flt_tmp_add(pt, &u);		/* x = t - 1, exact */
+		flt_tmp_copy(&v, pt);
 		flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
+		flt_tmp_multiply(pt, &v);	/* x*q(x) */
+	}
 	/* Add in the exponent */
 	flt_tmp_initialize(&u, E_NORMAL, exponent < 0, abs(exponent), TMP_1_BITS);
 	flt_tmp_normalize(&u);
@@ -125,22 +158,9 @@ void flt_tmp_log2(flt_tmp *pt) {
 	/* Input is expected to be normal and non-negative */
 	if (pt->c != E_NORMAL || pt->s)
 		exit(EXIT_FAILURE);
-	/* Near 1, i.e. |t - 1| < 1/64, use log2(1 + d) = d * Q(d), where d = t - 1 is exact and
-	   Q(d) = (1 - d/2 + d^2/3 - d^3/4 + d^4/5 - d^5/6) / log(2); this avoids the cancellation
-	   from adding the exponent to the CORDIC result, which loses precision for t just below 1 */
-	if ((pt->e == 0 && pt->m - TMP_1 < (TMP_1 >> 6)) || (pt->e == -1 && TMP_2 - pt->m < (TMP_1 >> 5))) {
-		static int qs[] = {1, 0, 1, 0, 1, 0};
-		static uint32_t qm[] = {0x7B1C2771, 0x49DDB144, 0x5C551D95, 0x7B1C2771, 0x5C551D95, 0x5C551D95};
-		static int qe[] = {-3, -2, -2, -2, -1, 0};
-		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
-		flt_tmp_add(pt, &u);
-		if (pt->c == E_NORMAL) {
-			flt_tmp_copy(&v, pt);
-			flt_tmp_evaluate(pt, 6, qs, qm, qe);
-			flt_tmp_multiply(pt, &v);
-		}
+	/* Near 1, use a series to avoid cancellation */
+	if (flt_tmp_log2_near_1(pt))
 		return;
-	}
 	/* Save the exponent and normalize 1 <= t < 2 */
 	exponent = pt->e;
 	pt->e = 0;
