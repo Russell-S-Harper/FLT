@@ -120,7 +120,7 @@ While the `cc65` suite of tools was the inspiration, there are other “tiny” 
 
 These limitations may be revised as the project evolves:
 
-- The accuracy of FLT is NOT professional grade and should NOT be used in mission-critical applications where errors can have serious consequences!
+- The basic arithmetic operations are correctly rounded and the elementary functions are accurate to within a few ULP on the host, but FLT has not been formally validated, the 6502 builds have not been tested on hardware or under emulation, and IEEE 754 features such as exception flags and alternative rounding modes are not supported. FLT should NOT be used in mission-critical applications where errors can have serious consequences!
 - As well, FLT is NOT optimized for speed or space. It is basically a temporary solution to provide floating point support in C compilers currently lacking it.
 - Currently `gcc -fdiagnostics-format=json` v9.0+ does not provide enough information to parse certain constructions such as a cast spanning multiple lines, or the `scanf` example below. It is recommended to thoroughly test the programs after compiling to ensure correct functionality.
 - Direct integer assignments to floating point like: `float f = 0, g = 1, h = 2;` aren’t handled. Suggest using explicit floating point literals, for example: `float f = 0.0, g = 1f, h = 2e0;`. This is recommended best practice anyway and avoids conversion warnings in some compilers.
