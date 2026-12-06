@@ -137,11 +137,11 @@ These limitations may be revised as the project evolves:
 - `atan` is accurate to within about two ULP, and within about a half ULP for `|x| < 1/4`. The dependent functions `asin`, `acos`, and `atan2` are similar.
 - `log2` and `exp2` are accurate to within about a half ULP over their full ranges (one ULP for subnormal results).
 - Functions that scale the argument before calling `exp2` (`exp`, `exp10`, `sinh`, and `cosh`) can be off by up to about one and a half ULP for large arguments.
-- The function `pow` uses `log2` and `exp2`, so errors are magnified by the exponent, e.g. `pow(x, -40.25)` can be off by up to about four ULP.
+- The function `pow` uses `log2` and `exp2`, so errors are magnified by the exponent, e.g. `pow(x, -40.25)`, and can be off by up to about four ULP.
 
 FLT provides two compile flags:
 
-- `-DCORDIC_LOG2`: can slightly improve the accuracy of `log2` but requires between zero to 60 floating point operations per invocation (average of 30) and about 0.5 KB additional code, whereas the default polynomial approximation requires about 20 floating point operations.
+- `-DCORDIC_LOG2`: can be faster in some cases than the default polynomial approximation, in particular if inputs are expected to be mostly slightly above powers of two. In normal operation the CORDIC `log2` requires between zero to 60 floating point operations per invocation (average of 30) and about 0.5 KB additional code, whereas the polynomial approximation requires about 20 floating point operations. Both have nearly the same accuracy.
 - `-DPAYNE_HANEK`: can improve the accuracy of `sin`, `cos`, and `tan` for `|x| ≥ 8192` at the cost of about 1.5 KB additional code.
 
 ## License
