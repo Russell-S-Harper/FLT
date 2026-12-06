@@ -140,13 +140,15 @@ The worst-case precisions for the default approximations, in decimal digits, are
    | sin                  | 7.4<sup>†</sup>  |
    | cos                  | 7.4<sup>†</sup>  |
    | atan                 | 7.1<sup>†</sup>  |
-   | exp2 (0 < \|x\| < 1) | 7.2<sup>†</sup>  |
-   | exp2 (1 < \|x\|)     | 6.9              |
+   | exp2 (0 < \|x\| < 1) | 7.2<sup>†§</sup> |
+   | exp2 (1 < \|x\|)     | 7.2<sup>†§</sup> |
    | log2                 | 7.2<sup>†‡</sup> |
 
-† The maximum precision for FLT would be expected to be 7.2 decimal digits. Note however the ULP is permitted to be inaccurate in standard floating point functions, so instead of compounding errors by comparing FLT values with those from `float` functions, they were compared with those from `double` functions. In summary, `sin` & `cos` are very good, `exp2` for `0 < |x| < 1` & `log2` are satisfactory, and `atan` is “good enough”.
+† The maximum precision for FLT would be expected to be 7.2 decimal digits. Note however the ULP is permitted to be inaccurate in standard floating point functions, so instead of compounding errors by comparing FLT values with those from `float` functions, they were compared with those from `double` functions. In summary, `sin` & `cos` are very good, `exp2` & `log2` are satisfactory, and `atan` is “good enough”.
 
 ‡ The default `log2` uses a CORDIC routine which requires between zero to 60 floating point operations per invocation (average of 30). Building with `-DPOLY_LOG2` will use a polynomial approximation which requires 20 floating point operations, but accuracy drops to 6.6 decimal digits.
+
+§ The metric depends on whether the function reaches or crosses zero over the tested range. `sin`, `cos`, `atan`, and `log2` do, so they are scored on absolute error, since relative error is unbounded near a zero. `exp2` (as well as `invert` and `hypot` in `flt/eg/accuracy.c`) stays away from zero, so it is scored on relative error, which does not depend on the magnitude of the result. Scored on absolute error, `exp2` for `1 < |x|` would be limited to 6.9 decimal digits simply because its results are 2 or greater, even when correctly rounded.
 
 ## License
 

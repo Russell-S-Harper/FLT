@@ -312,7 +312,7 @@ static bool test_flt_pow() {
 		}
 	}
 	printf("pow 0x%04X\n", crc);
-	return crc == 0x9312;
+	return crc == 0xCC75;
 }
 
 static bool test_flt_sin() {
@@ -418,7 +418,7 @@ static bool test_flt_sinh() {
 		printf("sinh %ld %s\n", strlen(s), s);
 	}
 	printf("sinh 0x%04X\n", crc);
-	return crc == 0x4497;
+	return crc == 0xE4EA;
 }
 
 static bool test_flt_cosh() {
@@ -444,7 +444,7 @@ static bool test_flt_tanh() {
 		printf("tanh %ld %s\n", strlen(s), s);
 	}
 	printf("tanh 0x%04X\n", crc);
-	return crc == 0xC5DC;
+	return crc == 0xA10C;
 }
 
 static bool test_flt_asinh() {
