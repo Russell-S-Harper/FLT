@@ -14,7 +14,7 @@ static FLT flt_tmp_atanh_alt(flt_tmp *pt);
 static bool flt_tmp_small_series(flt_tmp *pt, const int limit, const int *ps, const uint32_t *pm, const int *pe);
 
 /* Below this exponent, use a series for sinh, tanh, asinh, and atanh to avoid cancellation */
-#define	HTRIG_SERIES_LIMIT	(-4)
+#define	TMP_HTRIG_SERIES_LMT	(-4)
 
 FLT flt_sinh(const FLT f) {
 	FLT result;
@@ -262,11 +262,11 @@ static FLT flt_tmp_atanh_alt(flt_tmp *pt) {
 	}
 }
 
-/* For normal t with exponent < HTRIG_SERIES_LIMIT, set t = t*P(t^2) and return true, otherwise
+/* For normal t with exponent < TMP_HTRIG_SERIES_LMT, set t = t*P(t^2) and return true, otherwise
    leave t unchanged and return false */
 static bool flt_tmp_small_series(flt_tmp *pt, const int limit, const int *ps, const uint32_t *pm, const int *pe) {
 	flt_tmp u;
-	if (pt->c != E_NORMAL || pt->e >= HTRIG_SERIES_LIMIT)
+	if (pt->c != E_NORMAL || pt->e >= TMP_HTRIG_SERIES_LMT)
 		return false;
 	flt_tmp_copy(&u, pt);
 	flt_tmp_multiply(&u, &u);	/* t^2 */
