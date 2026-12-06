@@ -17,8 +17,8 @@ static FLT flt_tmp_acos_alt(flt_tmp *pt);
 static void flt_tmp_acos(flt_tmp *pt);
 static FLT flt_tmp_atan_alt(flt_tmp *pt);
 static void flt_tmp_atan(flt_tmp *pt);
-static void flt_tmp_fmod_2pi(flt_tmp *pt);
 static int flt_tmp_reduce_pi_2(flt_tmp *pt);
+static int flt_tmp_reduce_pi_2_large(flt_tmp *pt);
 static void flt_tmp_sin_kernel(flt_tmp *pt);
 static void flt_tmp_cos_kernel(flt_tmp *pt);
 
@@ -140,20 +140,6 @@ FLT flt_atan2(const FLT y, const FLT x) {
 }
 
 /* Constrain the argument to +/- 2PI */
-static void flt_tmp_fmod_2pi(flt_tmp *pt) {
-	flt_tmp u, v;
-	int sign;
-	sign = pt->s;
-	pt->s = 0;
-	flt_tmp_initialize(&u, E_NORMAL, 0, TMP_PI_2, 2); /* 4*PI/2 = 2*PI */
-	flt_tmp_copy(&v, &u);
-	flt_tmp_invert(&u);
-	flt_tmp_multiply(pt, &u);
-	flt_tmp_modf(pt, &u);
-	flt_tmp_multiply(pt, &v);
-	pt->s = sign;
-}
-
 /* Convenience function to handle sin special cases */
 static FLT flt_tmp_sin_alt(flt_tmp *pt) {
 	switch (pt->c) {
@@ -241,16 +227,15 @@ static void flt_tmp_tan(flt_tmp *pt) {
 /* For t >= 0, find the nearest multiple k of PI/2 and set t to r = t - k*PI/2, so |r| <= PI/4
    (slightly more due to rounding in k), returning k mod 4. Uses Cody-Waite reduction with
    PI/2 = C1 + C2 + C3, where C1 and C2 have 18 significant bits so k*C1 and k*C2 are exact for
-   k < 2^13, and t - k*C1 is exact. For t >= 8192, t is first reduced modulo 2*PI, which is less
-   accurate. */
+   k < 2^13, and t - k*C1 is exact. For t >= 8192, uses Payne-Hanek reduction instead. */
 static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
 	flt_tmp k, u, v;
 	int n;
 	if (pt->c != E_NORMAL)
 		return 0;
-	/* Large arguments: reduce modulo 2*PI first */
+	/* Large arguments */
 	if (pt->e >= 13)
-		flt_tmp_fmod_2pi(pt);
+		return flt_tmp_reduce_pi_2_large(pt);
 	/* k = floor(t*2/PI + 1/2) */
 	flt_tmp_initialize(&k, E_NORMAL, 0, 0x517CC1B7, -1);	/* 2/PI */
 	flt_tmp_multiply(&k, pt);
@@ -270,6 +255,110 @@ static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
 	flt_tmp_initialize(&v, E_NORMAL, 1, 0x5A308D31, -39);	/* -C3 */
 	flt_tmp_multiply(&v, &u);
 	flt_tmp_add(pt, &v);
+	return n & 3;
+}
+
+/* Add the 32-bit value v to the big-endian array of 16-bit limbs at index k, i.e. the low half
+   at k and the high half at k - 1, propagating any carry towards index 0 */
+static void flt_add_limbs(uint16_t *p, int k, uint32_t v) {
+	uint32_t sum;
+	for (; k >= 0 && v; --k) {
+		sum = (uint32_t)p[k] + (v & TMP_L_MASK);
+		p[k] = (uint16_t)sum;
+		v = (v >> TMP_U_SHFT) + (sum >> TMP_U_SHFT);
+	}
+}
+
+/* Payne-Hanek reduction for t >= 8192: as flt_tmp_reduce_pi_2, but t = M*2^E exactly, with M the
+   31-bit mantissa, is multiplied by a window of the bits of 2/PI using multi-precision integer
+   arithmetic, so the result is accurate for any t. Bits of 2/PI before the window only add
+   multiples of 4 to t*2/PI, and bits after it contribute less than 2^-80. */
+#define	TWO_PI_LIMBS	(14)
+#define	WINDOW_LIMBS	(8)
+#define	PRODUCT_LIMBS	((WINDOW_LIMBS) + 2)
+static int flt_tmp_reduce_pi_2_large(flt_tmp *pt) {
+	/* 2/PI = sum of two_pi[i]*2^(-16*(i + 1)) */
+	static uint16_t two_pi[TWO_PI_LIMBS] = {
+		0xA2F9, 0x836E, 0x4E44, 0x1529, 0xFC27, 0x57D1, 0xF534,
+		0xDDC0, 0xDB62, 0x9599, 0x3C43, 0x9041, 0xFE51, 0x63AB
+	};
+	uint16_t p[PRODUCT_LIMBS], m0, m1, low, sticky;
+	uint32_t m;
+	flt_tmp u;
+	int exponent, first, shift, zeros, i, k, n;
+	bool negative;
+	/* t = M*2^E, with E = t.e - 30 */
+	exponent = pt->e - TMP_1_BITS;
+	/* Skip limbs of 2/PI whose products with M are multiples of 4 */
+	first = (exponent >= 18)? (exponent - 18) / 16 + 1: 0;
+	if (first + WINDOW_LIMBS > TWO_PI_LIMBS) {
+		/* Beyond any FLT, should not happen */
+		flt_tmp_init_0(pt);
+		return 0;
+	}
+	/* p = M*window, with M = m1*2^16 + m0 */
+	m0 = (uint16_t)(pt->m & TMP_L_MASK);
+	m1 = (uint16_t)(pt->m >> TMP_U_SHFT);
+	for (i = 0; i < PRODUCT_LIMBS; ++i)
+		p[i] = 0;
+	for (i = WINDOW_LIMBS - 1; i >= 0; --i) {
+		flt_add_limbs(p, i + 2, (uint32_t)m0 * two_pi[first + i]);
+		flt_add_limbs(p, i + 1, (uint32_t)m1 * two_pi[first + i]);
+	}
+	/* t*2/PI = p*2^-s, with s = 16*(first + 8) - E, so shift p left by 158 - s bits to put the
+	   two bits of the integer part mod 4 at the top of p[0], followed by the fraction */
+	shift = 16 * PRODUCT_LIMBS - 2 - (16 * (first + WINDOW_LIMBS) - exponent);
+	while (shift >= 16) {
+		for (i = 0; i < PRODUCT_LIMBS - 1; ++i)
+			p[i] = p[i + 1];
+		p[PRODUCT_LIMBS - 1] = 0;
+		shift -= 16;
+	}
+	if (shift) {
+		for (i = 0; i < PRODUCT_LIMBS - 1; ++i)
+			p[i] = (p[i] << shift) | (p[i + 1] >> (16 - shift));
+		p[PRODUCT_LIMBS - 1] <<= shift;
+	}
+	n = p[0] >> 14;
+	p[0] &= 0x3FFF;
+	/* If the fraction f >= 1/2, use f - 1 and the next quadrant, so |f| <= 1/2 */
+	negative = (p[0] & 0x2000) != 0;
+	if (negative) {
+		++n;
+		/* |f - 1| = 1 - f, the two's complement of the fraction bits */
+		for (i = PRODUCT_LIMBS - 1; i >= 0 && !p[i]; --i)
+			;
+		if (i >= 0) {
+			p[i] = (uint16_t)(-p[i]);
+			while (--i >= 0)
+				p[i] = (uint16_t)~p[i];
+		}
+		p[0] &= 0x3FFF;
+	}
+	/* Find the leading nonzero limb of |f|; bit b of p[k] has weight 2^(b - 14 - 16*k) */
+	for (i = 0; i < PRODUCT_LIMBS && !p[i]; ++i)
+		;
+	if (i == PRODUCT_LIMBS) {
+		flt_tmp_init_0(pt);
+		return n & 3;
+	}
+	/* Gather 48 bits from limbs i to i + 2, with a sticky bit for any limbs beyond */
+	m = ((uint32_t)p[i] << TMP_U_SHFT) | ((i + 1 < PRODUCT_LIMBS)? p[i + 1]: 0);
+	low = (i + 2 < PRODUCT_LIMBS)? p[i + 2]: 0;
+	for (sticky = 0, k = i + 3; k < PRODUCT_LIMBS; ++k)
+		sticky |= p[k];
+	/* Normalize so bit 31 of m is the leading one */
+	for (zeros = 0; !(m & 0x80000000UL); ++zeros) {
+		m = (m << 1) | (low >> 15);
+		low <<= 1;
+	}
+	/* flt_tmp has a 31-bit mantissa, so shift right once, keeping a sticky bit */
+	m = (m >> 1) | (m & 1) | ((low || sticky)? 1: 0);
+	/* The leading one was bit 15 - zeros of p[i] */
+	flt_tmp_initialize(pt, E_NORMAL, negative, m, 1 - zeros - 16 * i);
+	/* r = f*PI/2 */
+	flt_tmp_initialize(&u, E_NORMAL, 0, TMP_PI_2, 0);
+	flt_tmp_multiply(pt, &u);
 	return n & 3;
 }
 

@@ -129,7 +129,7 @@ These limitations may be revised as the project evolves:
 - Also note that FLT parameters in `*scanf` are handled as strings with reduced criteria with respect to what is valid or not. So a call like `sscanf("X Y Z", "%f %f %f", …);` may return 3 indicating three “matches”. A workaround is to use `!isnan()` on each variable to confirm if it is valid.
 - Similar to above, FLT parameters in `*printf` are also handled as strings, so padding is restricted to spaces for FLT values.
 - The variadic functions `vprintf`, `vscanf`, and related are not supported.
-- `sin`, `cos`, and `tan` are accurate to within about half an ULP for `|x| < 8192`, including near multiples of `PI/2`. Larger arguments are first reduced modulo `2*PI` with an absolute error of about `|x|*2^-30`, so accuracy degrades as `|x|` grows, e.g. `sin(1e7)` can be off by up to about 0.06, and for `|x|` beyond about `1e9` the results are meaningless.
+- `sin`, `cos`, and `tan` are accurate to within about half an ULP over the full FLT range, including near multiples of `PI/2`. Arguments are reduced by `PI/2` using Cody-Waite reduction for `|x| < 8192`, and Payne-Hanek reduction with a 224-bit expansion of `2/PI` for larger arguments.
 - `atan` is accurate to within about two ULP, and within about half an ULP for `|x| < 1/4`. The dependent functions `asin`, `acos`, and `atan2` are similar.
 - `exp2` is accurate to within about half an ULP over its full range (one ULP for subnormal results). Functions that scale the argument before calling `exp2` (`exp`, `exp10`, `sinh`, and `cosh`) can be off by up to about one and a half ULP for large arguments. `pow` uses `log2` and `exp2`, so errors in `log2` are magnified by the exponent, e.g. `pow(x, -40.25)` can be off by up to about four ULP.
 
