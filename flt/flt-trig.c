@@ -18,7 +18,11 @@ static void flt_tmp_acos(flt_tmp *pt);
 static FLT flt_tmp_atan_alt(flt_tmp *pt);
 static void flt_tmp_atan(flt_tmp *pt);
 static int flt_tmp_reduce_pi_2(flt_tmp *pt);
+#ifdef	NO_PAYNE_HANEK
+static void flt_tmp_fmod_2pi(flt_tmp *pt);
+#else
 static int flt_tmp_reduce_pi_2_large(flt_tmp *pt);
+#endif	/* NO_PAYNE_HANEK */
 static void flt_tmp_sin_kernel(flt_tmp *pt);
 static void flt_tmp_cos_kernel(flt_tmp *pt);
 
@@ -227,7 +231,8 @@ static void flt_tmp_tan(flt_tmp *pt) {
 /* For t >= 0, find the nearest multiple k of PI/2 and set t to r = t - k*PI/2, so |r| <= PI/4
    (slightly more due to rounding in k), returning k mod 4. Uses Cody-Waite reduction with
    PI/2 = C1 + C2 + C3, where C1 and C2 have 18 significant bits so k*C1 and k*C2 are exact for
-   k < 2^13, and t - k*C1 is exact. For t >= 8192, uses Payne-Hanek reduction instead. */
+   k < 2^13, and t - k*C1 is exact. For t >= 8192, uses Payne-Hanek reduction instead, or if built
+   with -DNO_PAYNE_HANEK to save space, first reduces t modulo 2*PI, which is less accurate. */
 static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
 	flt_tmp k, u, v;
 	int n;
@@ -235,7 +240,11 @@ static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
 		return 0;
 	/* Large arguments */
 	if (pt->e >= 13)
+#ifdef	NO_PAYNE_HANEK
+		flt_tmp_fmod_2pi(pt);
+#else
 		return flt_tmp_reduce_pi_2_large(pt);
+#endif	/* NO_PAYNE_HANEK */
 	/* k = floor(t*2/PI + 1/2) */
 	flt_tmp_initialize(&k, E_NORMAL, 0, 0x517CC1B7, -1);	/* 2/PI */
 	flt_tmp_multiply(&k, pt);
@@ -258,6 +267,22 @@ static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
 	return n & 3;
 }
 
+#ifdef	NO_PAYNE_HANEK
+/* t mod 2*PI, with an absolute error of about |t|*2^-30 */
+static void flt_tmp_fmod_2pi(flt_tmp *pt) {
+	flt_tmp u, v;
+	int sign;
+	sign = pt->s;
+	pt->s = 0;
+	flt_tmp_initialize(&u, E_NORMAL, 0, TMP_PI_2, 2); /* 4*PI/2 = 2*PI */
+	flt_tmp_copy(&v, &u);
+	flt_tmp_invert(&u);
+	flt_tmp_multiply(pt, &u);
+	flt_tmp_modf(pt, &u);
+	flt_tmp_multiply(pt, &v);
+	pt->s = sign;
+}
+#else
 /* Add the 32-bit value v to the big-endian array of 16-bit limbs at index k, i.e. the low half
    at k and the high half at k - 1, propagating any carry towards index 0 */
 static void flt_add_limbs(uint16_t *p, int k, uint32_t v) {
@@ -361,6 +386,7 @@ static int flt_tmp_reduce_pi_2_large(flt_tmp *pt) {
 	flt_tmp_multiply(pt, &u);
 	return n & 3;
 }
+#endif	/* NO_PAYNE_HANEK */
 
 /* sin(r) = r*(1 - r^2/3! + r^4/5! - ... - r^10/11!) for |r| <= PI/4 */
 static void flt_tmp_sin_kernel(flt_tmp *pt) {
