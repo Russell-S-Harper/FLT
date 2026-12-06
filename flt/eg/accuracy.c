@@ -15,6 +15,12 @@
 
 #include "flt.h"
 
+/*
+  Functions that reach or cross zero over the tested range (sin, cos, atan, log2) are scored on absolute
+  error, since relative error is unbounded near a zero. Functions that stay away from zero
+  (exp2, invert, hypot) are scored on relative error, t = (exact - flt) / exact, so the score
+  does not depend on the magnitude of the result. Either way the score is in decimal digits.
+*/
 double accuracy(double min, double max) {
 	return -log10(fmax(fabs(min), fabs(max)));
 }
@@ -66,7 +72,7 @@ int main() {
 		memcpy(&f, &a, sizeof(float));
 		g = flt_exp2(f);
 		memcpy(&b, &g, sizeof(float));
-		t = exp2(a) - b;
+		t = (exp2(a) - b) / exp2(a);
 		if (min > t)
 			min = t;
 		if (max < t)
@@ -78,7 +84,7 @@ int main() {
 		memcpy(&f, &a, sizeof(float));
 		g = flt_exp2(f);
 		memcpy(&b, &g, sizeof(float));
-		t = exp2(a) - b;
+		t = (exp2(a) - b) / exp2(a);
 		if (min > t)
 			min = t;
 		if (max < t)
@@ -102,7 +108,7 @@ int main() {
 		memcpy(&f, &a, sizeof(float));
 		g = flt_inverted(f);
 		memcpy(&b, &g, sizeof(float));
-		t = 1.0/a - b;
+		t = (1.0/a - b) * a;
 		if (min > t)
 			min = t;
 		if (max < t)
@@ -114,7 +120,7 @@ int main() {
 		memcpy(&f, &a, sizeof(float));
 		g = flt_hypot(flt_sin(f), flt_cos(f));
 		memcpy(&b, &g, sizeof(float));
-		t = 1.0 - b;
+		t = (1.0 - b) / 1.0;
 		if (min > t)
 			min = t;
 		if (max < t)

@@ -306,12 +306,15 @@ static void flt_tmp_acos(flt_tmp *pt) {
 	/* acos(-t) = PI - acos(t) */
 	sign = pt->s;
 	pt->s = 0;
-	/* acos(t) = atan(sqrt(1 - t^2)/t) */
+	/* acos(t) = atan(sqrt(1 - t^2)/t), using 1 - t^2 = (1 - t)*(1 + t), where both factors are
+	   exact, to avoid cancellation for t near 1 */
 	flt_tmp_copy(&v, pt);
-	flt_tmp_multiply(&v, pt);
 	flt_tmp_negate(&v);
 	flt_tmp_init_1(&u);
-	flt_tmp_add(&u, &v);
+	flt_tmp_add(&u, &v);		/* 1 - t */
+	flt_tmp_init_1(&v);
+	flt_tmp_add(&v, pt);		/* 1 + t */
+	flt_tmp_multiply(&u, &v);	/* (1 - t)*(1 + t) */
 	flt_tmp_sqrt_ext(&u);
 	flt_tmp_invert(pt);
 	flt_tmp_multiply(pt, &u);
@@ -345,20 +348,39 @@ static void flt_tmp_atan(flt_tmp *pt) {
 	static uint32_t m[] = {0x60931D66, 0x6130CCB6, 0x687A2463, 0x5F345A31, 0x420CCAB9,
 				0x4BEC7B43, 0x54845851, 0x47123A43, 0x400024B2, 0x490976A0};
 	static int e[] = {-6, -4, -4, -4, -2, -6, -2, -12, 0, -25};
+	/* For |t| < 1/4, use the series atan(t) = t*(1 - t^2/3 + t^4/5 - ... - t^14/15), since the
+	   polynomial above has an absolute error of about 3.4e-8 near zero, which is large relative
+	   to the result for small t */
+	static int qs[] = {1, 0, 1, 0, 1, 0, 1, 0};
+	static uint32_t qm[] = {0x44444444, 0x4EC4EC4F, 0x5D1745D1, 0x71C71C72, 0x49249249,
+				0x66666666, 0x55555555, 0x40000000};
+	static int qe[] = {-4, -4, -4, -4, -3, -3, -2, 0};
 	flt_tmp u;
 	int sign;
+	bool inverted;
+	/* atan(0) = 0, e.g. from acos(1) */
+	if (pt->c == E_ZERO)
+		return;
 	/* atan(-t) = -atan(t) */
 	sign = pt->s;
 	pt->s = 0;
-	/* Approximate using the polynomial */
+	/* If greater than one, use the identity atan(t) = PI/2 - atan(1/t) */
 	flt_tmp_init_1(&u);
-	/* If less than or equal to one */
-	if (flt_tmp_compare(pt, &u, E_LESS_THAN_OR_EQUAL_TO))
-		flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
-	/* If greater than one, use the identity tan(t) = PI/2 - (tan(1/t)) */
-	else {
+	inverted = !flt_tmp_compare(pt, &u, E_LESS_THAN_OR_EQUAL_TO);
+	if (inverted)
 		flt_tmp_invert(pt);
+	/* Approximate using the series for small t */
+	if (pt->e < -2) {
+		flt_tmp_copy(&u, pt);
+		flt_tmp_multiply(&u, &u);	/* t^2 */
+		flt_tmp_evaluate(&u, sizeof(qs) / sizeof(int), qs, qm, qe);
+		flt_tmp_multiply(pt, &u);	/* t*Q(t^2) */
+	}
+	/* Otherwise approximate using the polynomial */
+	else
 		flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
+	/* Complete the identity for t > 1 */
+	if (inverted) {
 		flt_tmp_negate(pt);
 		flt_tmp_initialize(&u, E_NORMAL, 0, TMP_PI_2, 0); /* PI/2 */
 		flt_tmp_add(pt, &u);
