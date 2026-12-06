@@ -18,6 +18,9 @@ static void flt_tmp_acos(flt_tmp *pt);
 static FLT flt_tmp_atan_alt(flt_tmp *pt);
 static void flt_tmp_atan(flt_tmp *pt);
 static void flt_tmp_fmod_2pi(flt_tmp *pt);
+static int flt_tmp_reduce_pi_2(flt_tmp *pt);
+static void flt_tmp_sin_kernel(flt_tmp *pt);
+static void flt_tmp_cos_kernel(flt_tmp *pt);
 
 FLT flt_sin(const FLT f) {
 	FLT result;
@@ -163,38 +166,18 @@ static FLT flt_tmp_sin_alt(flt_tmp *pt) {
 }
 
 static void flt_tmp_sin(flt_tmp *pt) {
-	/* These correspond to the nonic polynomial:
-		0.00000191939248768592t^9 + 0.00000367850039052996t^8 - 0.000206017385118935t^7 + 0.00000905377337007012t^6
-		+ 0.00832678456370062t^5 + 0.00000286491679624314t^4 - 0.166667386624051t^3 + 0.0000000922267828359t^2
-		+ 0.999999995443107t + 0.00000000002710620617
-	*/
-	static int s[] = {0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
-	static uint32_t m[] = {0x406774B8, 0x7B6E13E8, 0x6C032F74, 0x4BF2D48C, 0x4436886C,
-				0x602172A9, 0x55556D7E, 0x63071AE3, 0x7FFFFFF6, 0x7736E000};
-	static int e[] = {-19, -19, -13, -17, -7, -19, -3, -24, -1, -36};
-	flt_tmp u;
-	int sign;
-	flt_tmp_fmod_2pi(pt);
+	int sign, quadrant;
 	/* sin(-t) = -sin(t) */
 	sign = pt->s;
 	pt->s = 0;
-	/* sin(t >= PI) = -sin(t - PI) */
-	flt_tmp_init_pi(&u);
-	if (flt_tmp_compare(pt, &u, E_GREATER_THAN_OR_EQUAL_TO)) {
-		u.s = 1;		/* -PI */
-		flt_tmp_add(pt, &u);	/* t - PI */
+	quadrant = flt_tmp_reduce_pi_2(pt);
+	/* sin(r + k*PI/2) is sin(r), cos(r), -sin(r), or -cos(r) for k mod 4 = 0, 1, 2, or 3 */
+	if (quadrant & 1)
+		flt_tmp_cos_kernel(pt);
+	else
+		flt_tmp_sin_kernel(pt);
+	if (quadrant & 2)
 		sign ^= 1;
-	}
-	/* sin(t > PI/2) = sin(PI - t) */
-	flt_tmp_initialize(&u, E_NORMAL, 0, TMP_PI_2, 0); /* PI/2 */
-	if (flt_tmp_compare(pt, &u, E_GREATER_THAN)) {
-		u.e = 1;		/* PI */
-		pt->s = 1;		/* -t */
-		flt_tmp_add(pt, &u);	/* PI - t */
-	}
-	/* Approximate using the polynomial */
-	flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
-	/* Update the sign */
 	pt->s ^= sign;
 }
 
@@ -210,28 +193,17 @@ static FLT flt_tmp_cos_alt(flt_tmp *pt) {
 }
 
 static void flt_tmp_cos(flt_tmp *pt) {
-	/* These correspond to the nonic polynomial:
-		-0.0000025938914155233t^9 + 0.00003667027596855t^8 - 0.000032378226725295t^7 - 0.00133294801582341t^6
-		- 0.0000617994214713396t^5 + 0.0417092547798761t^4 - 0.0000171843197505819t^3 - 0.499996430678849t^2
-		- 0.0000002843402115928t + 1.0000000021811
-	*/
-	static int s[] = {1, 0, 1, 1, 1, 0, 1, 1, 1, 0};
-	static uint32_t m[] = {0x57095B8C, 0x4CE7345A, 0x43E6ED99, 0x575B2823, 0x40CD27E8,
-				0x556BA96A, 0x481385D8, 0x7FFFC41E, 0x4C53B5E7, 0x40000002};
-	static int e[] = {-19, -15, -15, -10, -14, -5, -16, -2, -22, 0};
-	flt_tmp u;
-	flt_tmp_fmod_2pi(pt);
-	/* cos(t) = cos(-t) */
+	int quadrant;
+	/* cos(-t) = cos(t) */
 	pt->s = 0;
-	/* cos(t > PI) = cos(2PI - t) */
-	flt_tmp_init_pi(&u);
-	if (flt_tmp_compare(pt, &u, E_GREATER_THAN)) {
-		u.e = 2;		/* 2PI */
-		pt->s = 1;		/* -t */
-		flt_tmp_add(pt, &u);	/* 2PI - t */
-	}
-	/* Approximate using the polynomial */
-	flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
+	quadrant = flt_tmp_reduce_pi_2(pt);
+	/* cos(r + k*PI/2) is cos(r), -sin(r), -cos(r), or sin(r) for k mod 4 = 0, 1, 2, or 3 */
+	if (quadrant & 1)
+		flt_tmp_sin_kernel(pt);
+	else
+		flt_tmp_cos_kernel(pt);
+	if (quadrant == 1 || quadrant == 2)
+		flt_tmp_negate(pt);
 }
 
 /* Convenience function to handle tan special cases */
@@ -247,13 +219,86 @@ static FLT flt_tmp_tan_alt(flt_tmp *pt) {
 
 static void flt_tmp_tan(flt_tmp *pt) {
 	flt_tmp u;
-	flt_tmp_fmod_2pi(pt);
-	/* tan(t) = sin(t) / cos(t) */
+	int sign, quadrant;
+	/* tan(-t) = -tan(t) */
+	sign = pt->s;
+	pt->s = 0;
+	quadrant = flt_tmp_reduce_pi_2(pt);
 	flt_tmp_copy(&u, pt);
-	flt_tmp_sin(pt);
-	flt_tmp_cos(&u);
-	flt_tmp_invert(&u);
-	flt_tmp_multiply(pt, &u);
+	flt_tmp_sin_kernel(pt);
+	flt_tmp_cos_kernel(&u);
+	/* tan(r + k*PI/2) is sin(r)/cos(r) for even k, and -cos(r)/sin(r) for odd k, so near
+	   odd multiples of PI/2 the division is by the accurately computed small sin(r) */
+	if (quadrant & 1) {
+		flt_tmp_divide(&u, pt);
+		flt_tmp_copy(pt, &u);
+		sign ^= 1;
+	} else
+		flt_tmp_divide(pt, &u);
+	pt->s ^= sign;
+}
+
+/* For t >= 0, find the nearest multiple k of PI/2 and set t to r = t - k*PI/2, so |r| <= PI/4
+   (slightly more due to rounding in k), returning k mod 4. Uses Cody-Waite reduction with
+   PI/2 = C1 + C2 + C3, where C1 and C2 have 18 significant bits so k*C1 and k*C2 are exact for
+   k < 2^13, and t - k*C1 is exact. For t >= 8192, t is first reduced modulo 2*PI, which is less
+   accurate. */
+static int flt_tmp_reduce_pi_2(flt_tmp *pt) {
+	flt_tmp k, u, v;
+	int n;
+	if (pt->c != E_NORMAL)
+		return 0;
+	/* Large arguments: reduce modulo 2*PI first */
+	if (pt->e >= 13)
+		flt_tmp_fmod_2pi(pt);
+	/* k = floor(t*2/PI + 1/2) */
+	flt_tmp_initialize(&k, E_NORMAL, 0, 0x517CC1B7, -1);	/* 2/PI */
+	flt_tmp_multiply(&k, pt);
+	flt_tmp_initialize(&u, E_NORMAL, 0, TMP_1, -1);		/* 1/2 */
+	flt_tmp_add(&k, &u);
+	flt_tmp_modf(&k, &u);
+	if (u.c != E_NORMAL)
+		return 0;	/* k = 0, so r = t */
+	n = (int)(u.m >> (TMP_1_BITS - u.e));
+	/* r = ((t - k*C1) - k*C2) - k*C3 */
+	flt_tmp_initialize(&v, E_NORMAL, 1, 0x6487E000, 0);	/* -C1 */
+	flt_tmp_multiply(&v, &u);
+	flt_tmp_add(pt, &v);
+	flt_tmp_initialize(&v, E_NORMAL, 1, 0x6A888000, -19);	/* -C2 */
+	flt_tmp_multiply(&v, &u);
+	flt_tmp_add(pt, &v);
+	flt_tmp_initialize(&v, E_NORMAL, 1, 0x5A308D31, -39);	/* -C3 */
+	flt_tmp_multiply(&v, &u);
+	flt_tmp_add(pt, &v);
+	return n & 3;
+}
+
+/* sin(r) = r*(1 - r^2/3! + r^4/5! - ... - r^10/11!) for |r| <= PI/4 */
+static void flt_tmp_sin_kernel(flt_tmp *pt) {
+	static int s[] = {1, 0, 1, 0, 1, 0};
+	static uint32_t m[] = {0x6B9915A0, 0x5C778E95, 0x68068068, 0x44444444, 0x55555555, 0x40000000};
+	static int e[] = {-26, -19, -13, -7, -3, 0};
+	flt_tmp u;
+	if (pt->c != E_NORMAL)
+		return;
+	flt_tmp_copy(&u, pt);
+	flt_tmp_multiply(&u, &u);	/* r^2 */
+	flt_tmp_evaluate(&u, sizeof(s) / sizeof(int), s, m, e);
+	flt_tmp_multiply(pt, &u);	/* r*P(r^2) */
+}
+
+/* cos(r) = 1 - r^2/2! + r^4/4! - ... + r^12/12! for |r| <= PI/4 */
+static void flt_tmp_cos_kernel(flt_tmp *pt) {
+	static int s[] = {0, 1, 0, 1, 0, 1, 0};
+	static uint32_t m[] = {0x47BB63C0, 0x49F93EDE, 0x68068068, 0x5B05B05B, 0x55555555, 0x40000000,
+				0x40000000};
+	static int e[] = {-29, -22, -16, -10, -5, -1, 0};
+	if (pt->c != E_NORMAL) {
+		flt_tmp_init_1(pt);
+		return;
+	}
+	flt_tmp_multiply(pt, pt);	/* r^2 */
+	flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
 }
 
 /* Convenience function to handle asin special cases */

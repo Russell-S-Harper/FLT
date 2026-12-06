@@ -325,7 +325,7 @@ static bool test_flt_sin() {
 		printf("sin %ld %s\n", strlen(s), s);
 	}
 	printf("sin 0x%04X\n", crc);
-	return crc == 0x4023;
+	return crc == 0x27D8;
 }
 
 static bool test_flt_cos() {
@@ -338,7 +338,7 @@ static bool test_flt_cos() {
 		printf("cos %ld %s\n", strlen(s), s);
 	}
 	printf("cos 0x%04X\n", crc);
-	return crc == 0x49B4;
+	return crc == 0xCE1B;
 }
 
 static bool test_flt_tan() {
@@ -351,7 +351,7 @@ static bool test_flt_tan() {
 		printf("tan %ld %s\n", strlen(s), s);
 	}
 	printf("tan 0x%04X\n", crc);
-	return crc == 0xFAEE;
+	return crc == 0xF0F6;
 }
 
 static bool test_flt_asin() {
