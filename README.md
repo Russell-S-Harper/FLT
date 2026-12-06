@@ -129,7 +129,8 @@ These limitations may be revised as the project evolves:
 - Also note that FLT parameters in `*scanf` are handled as strings with reduced criteria with respect to what is valid or not. So a call like `sscanf("X Y Z", "%f %f %f", …);` may return 3 indicating three “matches”. A workaround is to use `!isnan()` on each variable to confirm if it is valid.
 - Similar to above, FLT parameters in `*printf` are also handled as strings, so padding is restricted to spaces for FLT values.
 - The variadic functions `vprintf`, `vscanf`, and related are not supported.
-- The approximations used in `atan` and `exp2` could display some accuracy issues near boundary conditions. This also includes these dependent functions: `asin`, `acos`, `atan2`, `exp`, `exp10`, `pow`, `sinh`, `cosh`, and `tanh`.
+- `atan` is accurate to within about two ULP, and within about half an ULP for `|x| < 1/4`. The dependent functions `asin`, `acos`, and `atan2` are similar.
+- `exp2` is accurate to within about half an ULP over its full range (one ULP for subnormal results). Functions that scale the argument before calling `exp2` (`exp`, `exp10`, `sinh`, and `cosh`) can be off by up to about two ULP for large arguments. `pow` uses `log2` and `exp2`, so errors in `log2` are magnified by the exponent, e.g. `pow(x, -40.25)` can be off by up to about 13 ULP.
 
 ## Precision
 
@@ -140,13 +141,15 @@ The worst-case precisions for the default approximations, in decimal digits, are
    | sin                  | 7.4<sup>†</sup>  |
    | cos                  | 7.4<sup>†</sup>  |
    | atan                 | 7.1<sup>†</sup>  |
-   | exp2 (0 < \|x\| < 1) | 7.2<sup>†</sup>  |
-   | exp2 (1 < \|x\|)     | 6.9              |
+   | exp2 (0 < \|x\| < 1) | 7.2<sup>†§</sup> |
+   | exp2 (1 < \|x\|)     | 7.2<sup>†§</sup> |
    | log2                 | 7.2<sup>†‡</sup> |
 
-† The maximum precision for FLT would be expected to be 7.2 decimal digits. Note however the ULP is permitted to be inaccurate in standard floating point functions, so instead of compounding errors by comparing FLT values with those from `float` functions, they were compared with those from `double` functions. In summary, `sin` & `cos` are very good, `exp2` for `0 < |x| < 1` & `log2` are satisfactory, and `atan` is “good enough”.
+† The maximum precision for FLT would be expected to be 7.2 decimal digits. Note however the ULP is permitted to be inaccurate in standard floating point functions, so instead of compounding errors by comparing FLT values with those from `float` functions, they were compared with those from `double` functions. In summary, `sin` & `cos` are very good, `exp2` & `log2` are satisfactory, and `atan` is “good enough”.
 
 ‡ The default `log2` uses a CORDIC routine which requires between zero to 60 floating point operations per invocation (average of 30). Building with `-DPOLY_LOG2` will use a polynomial approximation which requires 20 floating point operations, but accuracy drops to 6.6 decimal digits.
+
+§ The metric depends on whether the function reaches or crosses zero over the tested range. `sin`, `cos`, `atan`, and `log2` do, so they are scored on absolute error, since relative error is unbounded near a zero. `exp2` (as well as `invert` and `hypot` in `flt/eg/accuracy.c`) stays away from zero, so it is scored on relative error, which does not depend on the magnitude of the result. Scored on absolute error, `exp2` for `1 < |x|` would be limited to 6.9 decimal digits simply because its results are 2 or greater, even when correctly rounded.
 
 ## License
 

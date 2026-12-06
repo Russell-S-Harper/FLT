@@ -125,6 +125,22 @@ void flt_tmp_log2(flt_tmp *pt) {
 	/* Input is expected to be normal and non-negative */
 	if (pt->c != E_NORMAL || pt->s)
 		exit(EXIT_FAILURE);
+	/* Near 1, i.e. |t - 1| < 1/64, use log2(1 + d) = d * Q(d), where d = t - 1 is exact and
+	   Q(d) = (1 - d/2 + d^2/3 - d^3/4 + d^4/5 - d^5/6) / log(2); this avoids the cancellation
+	   from adding the exponent to the CORDIC result, which loses precision for t just below 1 */
+	if ((pt->e == 0 && pt->m - TMP_1 < (TMP_1 >> 6)) || (pt->e == -1 && TMP_2 - pt->m < (TMP_1 >> 5))) {
+		static int qs[] = {1, 0, 1, 0, 1, 0};
+		static uint32_t qm[] = {0x7B1C2771, 0x49DDB144, 0x5C551D95, 0x7B1C2771, 0x5C551D95, 0x5C551D95};
+		static int qe[] = {-3, -2, -2, -2, -1, 0};
+		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
+		flt_tmp_add(pt, &u);
+		if (pt->c == E_NORMAL) {
+			flt_tmp_copy(&v, pt);
+			flt_tmp_evaluate(pt, 6, qs, qm, qe);
+			flt_tmp_multiply(pt, &v);
+		}
+		return;
+	}
 	/* Save the exponent and normalize 1 <= t < 2 */
 	exponent = pt->e;
 	pt->e = 0;

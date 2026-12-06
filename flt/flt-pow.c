@@ -7,6 +7,12 @@
 
 #include "flt-tmp.h"
 
+/* Integer exponents |u| < 2^POW_N_LIMIT use repeated squaring, larger ones use 2^(u*log2(t)),
+   since rounding errors in repeated squaring are amplified by up to 2^(exponent of u) */
+#ifndef POW_N_LIMIT
+#define POW_N_LIMIT 8
+#endif
+
 static FLT flt_tmp_pow_alt(flt_tmp *pt, flt_tmp *pu);
 static void flt_tmp_powN(flt_tmp *pt, flt_tmp *pu);
 static bool flt_tmp_is_odd(const flt_tmp *pt);
@@ -33,11 +39,14 @@ FLT flt_pow(const FLT f, const FLT g) {
 	flt_tmp_copy(&v, &u);
 	if (v.c == E_NORMAL)
 		flt_tmp_modf(&v, &w);
-	if (v.c == E_ZERO) {
-		/* No remainder, so u is an integer, call powN */
+	if (v.c == E_ZERO && (t.c != E_NORMAL || u.e < POW_N_LIMIT)) {
+		/* No remainder, so u is a small integer, call powN */
 		flt_tmp_powN(&t, &u);
 		tmp_to_flt(&t, &result);
-	} else if (t.c == E_NORMAL && !t.s) {
+	} else if (t.c == E_NORMAL && (!t.s || v.c == E_ZERO)) {
+		/* Negative t is only possible with a large integer u, so use |t| and negate if u is odd */
+		bool negate = t.s && flt_tmp_is_odd(&u);
+		t.s = 0;
 		/* Using the identity t^u = 2^(u*log2(t)) */
 		flt_tmp_log2(&t);
 		flt_tmp_multiply(&t, &u);
@@ -46,6 +55,8 @@ FLT flt_pow(const FLT f, const FLT g) {
 			tmp_to_flt(&t, &result);
 		} else
 			result = flt_tmp_exp2_alt(&t);
+		if (negate)
+			result ^= FLT_NEG_0;	/* Flip the sign bit */
 	} else
 		result = flt_tmp_pow_alt(&t, &u);
 	return result;

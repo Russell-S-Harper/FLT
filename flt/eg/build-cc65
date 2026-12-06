@@ -6,7 +6,7 @@
 # EXT=«target-executable-extension»
 # OUT=«target-filename-case-upper-or-lower»
 
-XCC=~/Documents/development/cc65
+XCC=~/Workspace/tools/cc65
 TGT=cx16
 EXT=prg
 OUT=upper

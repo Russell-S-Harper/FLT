@@ -312,7 +312,7 @@ static bool test_flt_pow() {
 		}
 	}
 	printf("pow 0x%04X\n", crc);
-	return crc == 0x9312;
+	return crc == 0xCC75;
 }
 
 static bool test_flt_sin() {
@@ -364,7 +364,7 @@ static bool test_flt_asin() {
 		printf("asin %ld %s\n", strlen(s), s);
 	}
 	printf("asin 0x%04X\n", crc);
-	return crc == 0x5EB8;
+	return crc == 0x42D5;
 }
 
 static bool test_flt_acos() {
@@ -377,7 +377,7 @@ static bool test_flt_acos() {
 		printf("acos %ld %s\n", strlen(s), s);
 	}
 	printf("acos 0x%04X\n", crc);
-	return crc == 0xE5BB;
+	return crc == 0x18A1;
 }
 
 static bool test_flt_atan() {
@@ -390,7 +390,7 @@ static bool test_flt_atan() {
 		printf("atan %ld %s\n", strlen(s), s);
 	}
 	printf("atan 0x%04X\n", crc);
-	return crc == 0xD50F;
+	return crc == 0xC35B;
 }
 
 static bool test_flt_atan2() {
@@ -405,7 +405,7 @@ static bool test_flt_atan2() {
 		}
 	}
 	printf("atan2 0x%04X\n", crc);
-	return crc == 0x8AE4;
+	return crc == 0x67D2;
 }
 
 static bool test_flt_sinh() {
@@ -418,7 +418,7 @@ static bool test_flt_sinh() {
 		printf("sinh %ld %s\n", strlen(s), s);
 	}
 	printf("sinh 0x%04X\n", crc);
-	return crc == 0x4497;
+	return crc == 0xE4EA;
 }
 
 static bool test_flt_cosh() {
@@ -444,7 +444,7 @@ static bool test_flt_tanh() {
 		printf("tanh %ld %s\n", strlen(s), s);
 	}
 	printf("tanh 0x%04X\n", crc);
-	return crc == 0xC5DC;
+	return crc == 0xA10C;
 }
 
 static bool test_flt_asinh() {
