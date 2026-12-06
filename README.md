@@ -141,8 +141,8 @@ These limitations may be revised as the project evolves:
 
 FLT provides two compile flags:
 
-- `-DCORDIC_LOG2`: can be faster in some cases than the default polynomial approximation, in particular if inputs are expected to be mostly slightly above powers of two. In normal operation the CORDIC `log2` requires between zero to 60 floating point operations per invocation (average of 30) and about 0.5 KB additional code, whereas the polynomial approximation requires about 20 floating point operations. Both have nearly the same accuracy.
-- `-DPAYNE_HANEK`: can improve the accuracy of `sin`, `cos`, and `tan` for `|x| ≥ 8192` at the cost of about 1.5 KB additional code.
+- `-DCORDIC_LOG2`: can be faster in some cases than the default polynomial approximation, in particular if inputs are expected to be mostly slightly above powers of two, at a cost of about 0.5 KB of additional code. Both have nearly the same accuracy.
+- `-DPAYNE_HANEK`: can improve the accuracy of `sin`, `cos`, and `tan` for `|x| ≥ 8192` at a cost of about 1.5 KB of additional code.
 
 ## License
 
