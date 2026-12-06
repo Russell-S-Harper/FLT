@@ -11,9 +11,9 @@ static FLT flt_tmp_tanh_alt(flt_tmp *pt);
 static FLT flt_tmp_asinh_alt(flt_tmp *pt);
 static FLT flt_tmp_acosh_alt(flt_tmp *pt);
 static FLT flt_tmp_atanh_alt(flt_tmp *pt);
-static bool flt_tmp_small_series(flt_tmp *pt, const int *ps, const uint32_t *pm, const int *pe);
+static bool flt_tmp_small_series(flt_tmp *pt, const int limit, const int *ps, const uint32_t *pm, const int *pe);
 
-/* Below this exponent, use a series for sinh and tanh to avoid cancellation in e^t - e^-t */
+/* Below this exponent, use a series for sinh, tanh, asinh, and atanh to avoid cancellation */
 #define	HTRIG_SERIES_LIMIT	(-4)
 
 FLT flt_sinh(const FLT f) {
@@ -24,7 +24,7 @@ FLT flt_sinh(const FLT f) {
 	static uint32_t m[] = {0x44444444, 0x55555555, 0x40000000};
 	static int e[] = {-7, -3, 0};
 	flt_to_tmp(&f, &t);
-	if (flt_tmp_small_series(&t, s, m, e))
+	if (flt_tmp_small_series(&t, sizeof(s) / sizeof(int), s, m, e))
 		tmp_to_flt(&t, &result);
 	/* sinh(t) = (e^t - e^-t)/2 = (2^kt - 2^-kt)/2, where k = 1/log(2) */
 	else if (t.c == E_NORMAL) {
@@ -76,7 +76,7 @@ FLT flt_tanh(const FLT f) {
 	/* tanh(t) = (e^t - e^-t)/(e^t + e^-t) = (2^kt - 2^-kt)/(2^kt + 2^-kt), where k = 1/log(2) */
 	/* At flt_tmp precision, |tanh(t)| -> 1 for |t| >= 10 */
 	flt_tmp_initialize(&u, E_NORMAL, t.s, 0x50000000, 3); /* 10.0 */
-	if (flt_tmp_small_series(&t, s, m, e))
+	if (flt_tmp_small_series(&t, sizeof(s) / sizeof(int), s, m, e))
 		tmp_to_flt(&t, &result);
 	else if (t.c == E_NORMAL && flt_tmp_compare(&t, &u, t.s? E_GREATER_THAN: E_LESS_THAN)) {
 		flt_tmp_init_1_log2(&u); 	/* k */
@@ -101,9 +101,15 @@ FLT flt_asinh(const FLT f) {
 	FLT result;
 	flt_tmp t, u, v;
 	int sign;
+	/* For small |t|, asinh(t) = t*(1 - t^2/6 + 3*t^4/40 - 5*t^6/112) */
+	static int s[] = {1, 0, 1, 0};
+	static uint32_t m[] = {0x5B6DB6DB, 0x4CCCCCCD, 0x55555555, 0x40000000};
+	static int e[] = {-5, -4, -3, 0};
 	flt_to_tmp(&f, &t);
+	if (flt_tmp_small_series(&t, sizeof(s) / sizeof(int), s, m, e))
+		tmp_to_flt(&t, &result);
 	/* asinh(t) = log(t + sqrt(t^2 + 1)) = log(2)*log2(t + sqrt(t^2 + 1)) */
-	if (t.c == E_NORMAL) {
+	else if (t.c == E_NORMAL) {
 		/* The positive side is much more accurate, so use asinh(-t) = -asinh(t) for t < 0 */
 		/* Save the sign and set t > 0 */
 		sign = t.s;
@@ -151,10 +157,16 @@ FLT flt_acosh(const FLT f) {
 FLT flt_atanh(const FLT f) {
 	FLT result;
 	flt_tmp t, u, v;
+	/* For small |t|, atanh(t) = t*(1 + t^2/3 + t^4/5 + t^6/7) */
+	static int s[] = {0, 0, 0, 0};
+	static uint32_t m[] = {0x49249249, 0x66666666, 0x55555555, 0x40000000};
+	static int e[] = {-3, -3, -2, 0};
 	flt_to_tmp(&f, &t);
+	if (flt_tmp_small_series(&t, sizeof(s) / sizeof(int), s, m, e))
+		tmp_to_flt(&t, &result);
 	/* arctanh(t) = log((1 + t)/(1 - t))/2 = log(2)*log2((1 + t)/(1 - t))/2 */
 	/* t.e < 0 is a quick check for t < 1 */
-	if (t.c == E_NORMAL && t.e < 0) {
+	else if (t.c == E_NORMAL && t.e < 0) {
 		flt_tmp_init_1(&u);
 		flt_tmp_copy(&v, &t);		/* t */
 		flt_tmp_negate(&v);		/* -t */
@@ -252,13 +264,13 @@ static FLT flt_tmp_atanh_alt(flt_tmp *pt) {
 
 /* For normal t with exponent < HTRIG_SERIES_LIMIT, set t = t*P(t^2) and return true, otherwise
    leave t unchanged and return false */
-static bool flt_tmp_small_series(flt_tmp *pt, const int *ps, const uint32_t *pm, const int *pe) {
+static bool flt_tmp_small_series(flt_tmp *pt, const int limit, const int *ps, const uint32_t *pm, const int *pe) {
 	flt_tmp u;
 	if (pt->c != E_NORMAL || pt->e >= HTRIG_SERIES_LIMIT)
 		return false;
 	flt_tmp_copy(&u, pt);
 	flt_tmp_multiply(&u, &u);	/* t^2 */
-	flt_tmp_evaluate(&u, 3, ps, pm, pe);
+	flt_tmp_evaluate(&u, limit, ps, pm, pe);
 	flt_tmp_multiply(pt, &u);	/* t*P(t^2) */
 	return true;
 }

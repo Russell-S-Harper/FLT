@@ -45,6 +45,7 @@ void flt_tmp_add(flt_tmp *pt, const flt_tmp *pu);
 void flt_tmp_multiply(flt_tmp *pt, const flt_tmp *pu);
 void flt_tmp_negate(flt_tmp *pt);
 void flt_tmp_invert(flt_tmp *pt);
+void flt_tmp_divide(flt_tmp *pt, const flt_tmp *pu);
 void flt_tmp_evaluate(flt_tmp *pt, const int limit, const int *ps, const uint32_t *pm, const int *pe);
 void flt_tmp_sqrt(flt_tmp *pt);
 void flt_tmp_sqrt_ext(flt_tmp *pt);

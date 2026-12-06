@@ -102,8 +102,8 @@ void flt_to_tmp(const FLT *pf, flt_tmp *pt) {
 }
 
 void tmp_to_flt(const flt_tmp *pt, FLT *pf) {
-	uint32_t sign, exponent, mantissa;
-	int remainder;
+	uint32_t sign, exponent, mantissa, rest, half;
+	int remainder, shift;
 	if (pt->c == E_NORMAL) {
 		if (pt->e <= 127 && pt->e >= -126) {
 			/* Normalize to IEEE 754 */
@@ -127,9 +127,17 @@ void tmp_to_flt(const flt_tmp *pt, FLT *pf) {
 			/* Zero */
 			*pf = pt->s? FLT_NEG_0: FLT_POS_0;
 		else {
-			/* Subnormal - round up last 8 bits */
+			/* Subnormal - shift into place with banker's rounding */
 			sign = pt->s;
-			mantissa = ((pt->m + 128) >> (-pt->e - 119));
+			shift = -pt->e - 119;	/* 8 to 38 */
+			if (shift < 32) {
+				mantissa = pt->m >> shift;
+				rest = pt->m & ((1UL << shift) - 1);
+				half = 1UL << (shift - 1);
+				if (rest > half || (rest == half && (mantissa & 1)))
+					++mantissa;
+			} else
+				mantissa = 0;
 			*pf = (sign << 31) + mantissa;
 		}
 	} else {
