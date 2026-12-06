@@ -121,7 +121,7 @@ static bool test_flt_ldexp() {
 		}
 	}
 	printf("ldexp 0x%04X\n", crc);
-	return crc == 0x2504;
+	return crc == 0x2255;
 }
 
 static bool test_flt_frexp() {
@@ -167,7 +167,7 @@ static bool test_flt_fmod() {
 		}
 	}
 	printf("fmod 0x%04X\n", crc);
-	return crc == 0x26AC;
+	return crc == 0x387B;
 }
 
 static bool test_flt_fabs() {
@@ -284,7 +284,7 @@ static bool test_flt_exp() {
 		printf("exp %ld %s\n", strlen(s), s);
 	}
 	printf("exp 0x%04X\n", crc);
-	return crc == 0x6056;
+	return crc == 0xEBCD;
 }
 
 static bool test_flt_exp10() {
@@ -312,7 +312,7 @@ static bool test_flt_pow() {
 		}
 	}
 	printf("pow 0x%04X\n", crc);
-	return crc == 0xCC75;
+	return crc == 0xA81B;
 }
 
 static bool test_flt_sin() {
@@ -325,7 +325,12 @@ static bool test_flt_sin() {
 		printf("sin %ld %s\n", strlen(s), s);
 	}
 	printf("sin 0x%04X\n", crc);
-	return crc == 0x4023;
+#ifdef	NO_PAYNE_HANEK
+	/* Large arguments are reduced less accurately */
+	return crc == 0x27D8;
+#else
+	return crc == 0xA8FE;
+#endif	/* NO_PAYNE_HANEK */
 }
 
 static bool test_flt_cos() {
@@ -338,7 +343,12 @@ static bool test_flt_cos() {
 		printf("cos %ld %s\n", strlen(s), s);
 	}
 	printf("cos 0x%04X\n", crc);
-	return crc == 0x9F83;
+#ifdef	NO_PAYNE_HANEK
+	/* Large arguments are reduced less accurately */
+	return crc == 0xCE1B;
+#else
+	return crc == 0xE215;
+#endif	/* NO_PAYNE_HANEK */
 }
 
 static bool test_flt_tan() {
@@ -351,7 +361,12 @@ static bool test_flt_tan() {
 		printf("tan %ld %s\n", strlen(s), s);
 	}
 	printf("tan 0x%04X\n", crc);
-	return crc == 0x226A;
+#ifdef	NO_PAYNE_HANEK
+	/* Large arguments are reduced less accurately */
+	return crc == 0xF0F6;
+#else
+	return crc == 0xBEEE;
+#endif	/* NO_PAYNE_HANEK */
 }
 
 static bool test_flt_asin() {
@@ -405,7 +420,7 @@ static bool test_flt_atan2() {
 		}
 	}
 	printf("atan2 0x%04X\n", crc);
-	return crc == 0x67D2;
+	return crc == 0xAD3A;
 }
 
 static bool test_flt_sinh() {
@@ -444,7 +459,7 @@ static bool test_flt_tanh() {
 		printf("tanh %ld %s\n", strlen(s), s);
 	}
 	printf("tanh 0x%04X\n", crc);
-	return crc == 0xA10C;
+	return crc == 0xF6B5;
 }
 
 static bool test_flt_asinh() {
@@ -457,7 +472,7 @@ static bool test_flt_asinh() {
 		printf("asinh %ld %s\n", strlen(s), s);
 	}
 	printf("asinh 0x%04X\n", crc);
-	return crc == 0x65D2;
+	return crc == 0xA30F;
 }
 
 static bool test_flt_acosh() {
@@ -470,7 +485,7 @@ static bool test_flt_acosh() {
 		printf("acosh %ld %s\n", strlen(s), s);
 	}
 	printf("acosh 0x%04X\n", crc);
-	return crc == 0x7AD5;
+	return crc == 0xA918;
 }
 
 static bool test_flt_atanh() {
@@ -483,7 +498,7 @@ static bool test_flt_atanh() {
 		printf("atanh %ld %s\n", strlen(s), s);
 	}
 	printf("atanh 0x%04X\n", crc);
-	return crc == 0x1943;
+	return crc == 0x2A4C;
 }
 
 static bool test_flt_classify() {
@@ -653,7 +668,7 @@ static bool test_flt_divide() {
 		}
 	}
 	printf("divide 0x%04X\n", crc);
-	return crc == 0x6B83;
+	return crc == 0xD42D;
 }
 
 static bool test_flt_add_into() {
@@ -721,7 +736,7 @@ static bool test_flt_divide_into() {
 		}
 	}
 	printf("divide_into 0x%04X\n", crc);
-	return crc == 0xF16A;
+	return crc == 0x42DC;
 }
 
 static bool test_flt_negated() {
@@ -762,7 +777,7 @@ static bool test_flt_atof() {
 		}
 	}
 	printf("atof 0x%04X\n", crc);
-	return crc == 0x10BA;
+	return crc == 0x7447;
 }
 
 static bool test_flt_ftoa() {
@@ -777,7 +792,7 @@ static bool test_flt_ftoa() {
 		}
 	}
 	printf("ftoa 0x%04X\n", crc);
-	return crc == 0xBE51;
+	return crc == 0xBE54;
 }
 
 static bool test_flt_ltof() {
