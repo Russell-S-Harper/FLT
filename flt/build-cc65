@@ -3,7 +3,7 @@
 # Set as required
 # XCC=«path-to-cc65-repo»
 
-XCC=~/Documents/development/cc65
+XCC=~/Workspace/tools/cc65
 
 for TGT in apple2enh atari c64 cx16 ; do
 	for C in *.c ; do $XCC/bin/cc65 -O -I $XCC/include -t $TGT $C ; done
