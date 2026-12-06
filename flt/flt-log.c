@@ -85,47 +85,7 @@ static bool flt_tmp_log2_near_1(flt_tmp *pt) {
 	return false;
 }
 
-#ifdef	POLY_LOG2
-void flt_tmp_log2(flt_tmp *pt) {
-	/* For x = t - 1, these correspond to log2(t) = x*q(x), with the nonic polynomial:
-		q(x) = -0.0045820817104844x^9 + 0.0281939071624934x^8 - 0.0813299316498515x^7 + 0.152112337597342x^6
-		- 0.22029472961731x^5 + 0.283681082573632x^4 - 0.359975730443247x^3 + 0.480846080510186x^2
-		- 0.721345971683398x + 1.44269503317962
-	   Using x = t - 1 keeps the coefficients small, so rounding errors are not magnified by
-	   cancellation, and gives log2(1) = 0 exactly
-	*/
-	static int s[] = {1, 0, 1, 0, 1, 0, 1, 0, 1, 0};
-	static uint32_t m[] = {0x4B12A4C6, 0x737B7453, 0x53482752, 0x4DE1AB17, 0x70CA7886,
-				0x489F52CC, 0x5C275E96, 0x7B18BA8E, 0x5C551097, 0x5C551D8C};
-	static int e[] = {-8, -6, -4, -3, -3, -2, -2, -2, -1, 0};
-	flt_tmp u, v;
-	int exponent;
-	/* Input is expected to be normal and non-negative */
-	if (pt->c != E_NORMAL || pt->s)
-		exit(EXIT_FAILURE);
-	/* Near 1, use a series to avoid cancellation */
-	if (flt_tmp_log2_near_1(pt))
-		return;
-	/* Save the exponent and normalize 1 <= t < 2 */
-	exponent = pt->e;
-	pt->e = 0;
-	/* Shortcut if mantissa = 1.0 */
-	if (pt->m == TMP_1)
-		flt_tmp_init_0(pt);
-	/* Approximate using the polynomial */
-	else {
-		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
-		flt_tmp_add(pt, &u);		/* x = t - 1, exact */
-		flt_tmp_copy(&v, pt);
-		flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
-		flt_tmp_multiply(pt, &v);	/* x*q(x) */
-	}
-	/* Add in the exponent */
-	flt_tmp_initialize(&u, E_NORMAL, exponent < 0, abs(exponent), TMP_1_BITS);
-	flt_tmp_normalize(&u);
-	flt_tmp_add(pt, &u);
-}
-#else
+#ifdef	CORDIC_LOG2
 void flt_tmp_log2(flt_tmp *pt) {
 	/*	These correspond to CORDIC coefficients:
 		m_r = 3/2, 5/4, 9/8, ... (exponents are all zero)
@@ -185,4 +145,44 @@ void flt_tmp_log2(flt_tmp *pt) {
 	flt_tmp_normalize(&u);
 	flt_tmp_add(pt, &u);
 }
-#endif	/* POLY_LOG2 */
+#else
+void flt_tmp_log2(flt_tmp *pt) {
+	/* For x = t - 1, these correspond to log2(t) = x*q(x), with the nonic polynomial:
+		q(x) = -0.0045820817104844x^9 + 0.0281939071624934x^8 - 0.0813299316498515x^7 + 0.152112337597342x^6
+		- 0.22029472961731x^5 + 0.283681082573632x^4 - 0.359975730443247x^3 + 0.480846080510186x^2
+		- 0.721345971683398x + 1.44269503317962
+	   Using x = t - 1 keeps the coefficients small, so rounding errors are not magnified by
+	   cancellation, and gives log2(1) = 0 exactly
+	*/
+	static int s[] = {1, 0, 1, 0, 1, 0, 1, 0, 1, 0};
+	static uint32_t m[] = {0x4B12A4C6, 0x737B7453, 0x53482752, 0x4DE1AB17, 0x70CA7886,
+				0x489F52CC, 0x5C275E96, 0x7B18BA8E, 0x5C551097, 0x5C551D8C};
+	static int e[] = {-8, -6, -4, -3, -3, -2, -2, -2, -1, 0};
+	flt_tmp u, v;
+	int exponent;
+	/* Input is expected to be normal and non-negative */
+	if (pt->c != E_NORMAL || pt->s)
+		exit(EXIT_FAILURE);
+	/* Near 1, use a series to avoid cancellation */
+	if (flt_tmp_log2_near_1(pt))
+		return;
+	/* Save the exponent and normalize 1 <= t < 2 */
+	exponent = pt->e;
+	pt->e = 0;
+	/* Shortcut if mantissa = 1.0 */
+	if (pt->m == TMP_1)
+		flt_tmp_init_0(pt);
+	/* Approximate using the polynomial */
+	else {
+		flt_tmp_initialize(&u, E_NORMAL, 1, TMP_1, 0);
+		flt_tmp_add(pt, &u);		/* x = t - 1, exact */
+		flt_tmp_copy(&v, pt);
+		flt_tmp_evaluate(pt, sizeof(s) / sizeof(int), s, m, e);
+		flt_tmp_multiply(pt, &v);	/* x*q(x) */
+	}
+	/* Add in the exponent */
+	flt_tmp_initialize(&u, E_NORMAL, exponent < 0, abs(exponent), TMP_1_BITS);
+	flt_tmp_normalize(&u);
+	flt_tmp_add(pt, &u);
+}
+#endif	/* CORDIC_LOG2 */

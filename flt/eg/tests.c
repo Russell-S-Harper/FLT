@@ -325,12 +325,12 @@ static bool test_flt_sin() {
 		printf("sin %ld %s\n", strlen(s), s);
 	}
 	printf("sin 0x%04X\n", crc);
-#ifdef	NO_PAYNE_HANEK
+#ifdef	PAYNE_HANEK
+	return crc == 0xA8FE;
+#else
 	/* Large arguments are reduced less accurately */
 	return crc == 0x27D8;
-#else
-	return crc == 0xA8FE;
-#endif	/* NO_PAYNE_HANEK */
+#endif	/* PAYNE_HANEK */
 }
 
 static bool test_flt_cos() {
@@ -343,12 +343,12 @@ static bool test_flt_cos() {
 		printf("cos %ld %s\n", strlen(s), s);
 	}
 	printf("cos 0x%04X\n", crc);
-#ifdef	NO_PAYNE_HANEK
+#ifdef	PAYNE_HANEK
+	return crc == 0xE215;
+#else
 	/* Large arguments are reduced less accurately */
 	return crc == 0xCE1B;
-#else
-	return crc == 0xE215;
-#endif	/* NO_PAYNE_HANEK */
+#endif	/* PAYNE_HANEK */
 }
 
 static bool test_flt_tan() {
@@ -361,12 +361,12 @@ static bool test_flt_tan() {
 		printf("tan %ld %s\n", strlen(s), s);
 	}
 	printf("tan 0x%04X\n", crc);
-#ifdef	NO_PAYNE_HANEK
+#ifdef	PAYNE_HANEK
+	return crc == 0xBEEE;
+#else
 	/* Large arguments are reduced less accurately */
 	return crc == 0xF0F6;
-#else
-	return crc == 0xBEEE;
-#endif	/* NO_PAYNE_HANEK */
+#endif	/* PAYNE_HANEK */
 }
 
 static bool test_flt_asin() {

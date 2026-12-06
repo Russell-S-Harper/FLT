@@ -7,15 +7,13 @@
 
 #include "flt-tmp.h"
 
-/* Integer exponents |u| < 2^POW_N_LIMIT use repeated squaring, larger ones use 2^(u*log2(t)),
-   since rounding errors in repeated squaring are amplified by up to 2^(exponent of u) */
-#ifndef POW_N_LIMIT
-#define POW_N_LIMIT 8
-#endif
-
 static FLT flt_tmp_pow_alt(flt_tmp *pt, flt_tmp *pu);
 static void flt_tmp_powN(flt_tmp *pt, flt_tmp *pu);
 static bool flt_tmp_is_odd(const flt_tmp *pt);
+
+/* Integer exponents |u| < 2^TMP_POW_N_LMT use repeated squaring, larger ones use 2^(u*log2(t)),
+   since rounding errors in repeated squaring are amplified by up to 2^(exponent of u) */
+#define	TMP_POW_N_LMT	(8)
 
 FLT flt_pow(const FLT f, const FLT g) {
 	FLT result;
@@ -39,7 +37,7 @@ FLT flt_pow(const FLT f, const FLT g) {
 	flt_tmp_copy(&v, &u);
 	if (v.c == E_NORMAL)
 		flt_tmp_modf(&v, &w);
-	if (v.c == E_ZERO && (t.c != E_NORMAL || u.e < POW_N_LIMIT)) {
+	if (v.c == E_ZERO && (t.c != E_NORMAL || u.e < TMP_POW_N_LMT)) {
 		/* No remainder, so u is a small integer, call powN */
 		flt_tmp_powN(&t, &u);
 		tmp_to_flt(&t, &result);
