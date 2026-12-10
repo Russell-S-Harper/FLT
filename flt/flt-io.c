@@ -457,7 +457,7 @@ static char flt_tmp_get_next_digit(flt_tmp *pt) {
 
 /* Convenience function to return numeric precision */
 static int printf_precision(const char *format) {
-	char *decimal_marker = strchr(format, '.');
+	const char *decimal_marker = strchr(format, '.');
 	/* Default to 6 if no decimal marker */
 	return decimal_marker && isdigit(decimal_marker[1])? decimal_marker[1] - '0': 6;
 }
