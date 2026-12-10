@@ -233,7 +233,7 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 	$i_file = '__FLT_TMP_'.$pass.'.c';
 	$e_file = '__FLT_TMP_'.$pass.'.json';
 	file_put_contents($i_file, implode(PHP_EOL, $lines));
-	shell_exec('gcc -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
+	shell_exec('gcc -Wno-error=implicit-function-declaration -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
 	$messages = json_decode(file_get_contents($e_file));
 	// Join any multiline messages
 	join_multiline_messages($lines, $messages, $modified);
@@ -285,6 +285,7 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 				process_non_gcc_extension($lines, $substitutions, $message, $modified);
 				break;
 			// Ignoring these cc65 vs. gcc incompatibilities
+			case "‘_Bool’ cannot be defined via ‘typedef’":
 			case "assignment to ‘FILE *’ {aka ‘struct _FILE *’} from ‘int’ makes pointer from integer without a cast":
 			case "cast from pointer to integer of different size":
 			case "useless type name in empty declaration":
