@@ -79,9 +79,8 @@ void flt_tmp_sqrt(flt_tmp *pt) {
 		flt_tmp_initialize(&v, E_NORMAL, 0, 0x4CE47AAF, -1); /* 0.600722632796001 */
 		flt_tmp_add(pt, &v);			/* x */
 		for (i = 0; i < 3; ++i) {
-			flt_tmp_copy(&v, pt);		/* x */
-			flt_tmp_invert(&v);		/* 1/x */
-			flt_tmp_multiply(&v, &u);	/* t/x */
+			flt_tmp_copy(&v, &u);		/* t */
+			flt_tmp_divide(&v, pt);		/* t/x */
 			flt_tmp_add(pt, &v);		/* x + t/x */
 			--pt->e;			/* (x + t/x) / 2 */
 		}
