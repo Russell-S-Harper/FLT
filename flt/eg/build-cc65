@@ -26,9 +26,22 @@ xform() {
     fi
 }
 
+# The macros cc65 predefines for the target, e.g. -D__C64__ -D__CBM__ for c64, found by preprocessing a probe with
+# cc65; the translation needs them so gcc sees the same declarations in the cc65 headers as cc65 does
+target_defines() {
+	local M
+	for M in $(grep -rhoE '\b__[A-Z0-9]+__\b' $XCC/include | sort -u) ; do
+		printf '#ifdef %s\nx%s\n#endif\n' $M $M
+	done > __probe.c
+	$XCC/bin/cc65 -t $TGT -E __probe.c -o __probe.i
+	grep -oE '^x__[A-Z0-9_]+__$' __probe.i | grep -vE '^x__(CPU|FILE|LINE)__$' | sed 's/^x/-D/' | tr '\n' ' '
+	rm __probe.c __probe.i
+}
+DEF=$(target_defines)
+
 # Build averages and mandelfloat for target
 for C in averages mandelfloat ; do
-	python3 ../flt.py -i $C.c -o $C-flt.c -x "-I $XCC/include -I .."
+	python3 ../flt.py -i $C.c -o $C-flt.c -x "$DEF -I $XCC/include -I .."
 	$XCC/bin/cc65 -t $TGT -I $XCC/include $C-flt.c
 	$XCC/bin/ca65 -t $TGT $C-flt.s
 	$XCC/bin/ld65 -o $(xform $C.$EXT) -t $TGT $C-flt.o -L .. flt-$TGT.lib -L $XCC/lib $TGT.lib
@@ -36,7 +49,7 @@ done
 
 # Build flops for target
 C=flops
-python3 ../flt.py -i $C.c -o $C-flt.c -x "-D__${TGT^^}__ -I $XCC/include -I .."
+python3 ../flt.py -i $C.c -o $C-flt.c -x "$DEF -I $XCC/include -I .."
 $XCC/bin/cc65 -t $TGT -I $XCC/include $C-flt.c
 $XCC/bin/ca65 -t $TGT $C-flt.s
 $XCC/bin/ld65 -o $(xform $C.$EXT) -t $TGT $C-flt.o -L .. flt-$TGT.lib -L $XCC/lib $TGT.lib
