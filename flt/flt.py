@@ -109,6 +109,10 @@ def php_substr(s, start, length=None):
 	return s[start:start + length]
 
 
+def php_rtrim(s):
+	return s.rstrip(' \t\n\r\0\x0b')
+
+
 def php_char(s, i):
 	# Out-of-range string offsets read as '' in PHP 8 (with a warning)
 	return s[i] if 0 <= i < len(s) else ''
@@ -546,9 +550,9 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 		if text in ('initializer element is not constant', 'initializer element is not computable at load time'):
 			if final_passes:
 				process_initializer(lines, message, modified, initializers)
-		elif text == 'invalid initializer':
+		elif text in ('invalid initializer', 'excess elements in struct initializer'):
 			if not final_passes:
-				process_unhandled(message)
+				process_integer_initializer(lines, message, modified, initializers)
 		elif text == 'two or more data types in declaration specifiers':
 			process_non_gcc_extension(lines, substitutions, message, modified)
 		elif text == 'wrong type argument to unary minus':
@@ -653,7 +657,7 @@ def postprocess(lines, substitutions):
 	code = EOL.join(lines.values())
 	# Correct the typedef for FLT
 	comment = '/* Converted to FLT using ' + os.path.basename(__file__) + ' v' + FLT_VERSION + ' on ' + php_gmdate_c() + ' */'
-	code = replace(r'typedef struct \{short h1, h2;\} FLT;', lambda m: comment, code)
+	code = replace(r'typedef struct \{short : 16, : 16;\} FLT;', lambda m: comment, code)
 	code = replace(r'(typedef enum \{E_INFINITE = 1, E_NAN, E_NORMAL, E_SUBNORMAL, E_ZERO\} E_CLASS;)', lambda m: 'typedef uint32_t FLT;' + EOL + m.group(1), code)
 
 	# Convert flt_atof("###"), flt_ltof(###), and flt_ultof(###) to compatible literals
@@ -682,6 +686,48 @@ def get_token_extent(location):
 			if max_ < c:
 				max_ = c
 	return line, min_, max_
+
+
+# Gets the value of an ASCII character constant, e.g. 'A', '\n', '\042', or '\x41', otherwise None
+def character_constant_value(token):
+	escapes = {'n': 10, 't': 9, 'r': 13, 'a': 7, 'b': 8, 'f': 12, 'v': 11, '\\': 92, "'": 39, '"': 34, '?': 63}
+	value = None
+	m = re.match(r"'([^\\'])'\Z", token, re.ASCII)
+	if m:
+		value = ord(m.group(1))
+	elif re.match(r"'\\([0-7]{1,3})'\Z", token, re.ASCII):
+		value = int(re.match(r"'\\([0-7]{1,3})'\Z", token, re.ASCII).group(1), 8)
+	elif re.match(r"'\\x([0-9a-fA-F]{1,2})'\Z", token, re.ASCII):
+		value = int(re.match(r"'\\x([0-9a-fA-F]{1,2})'\Z", token, re.ASCII).group(1), 16)
+	elif re.match(r"'\\([ntrabfv\\'\"?])'\Z", token, re.ASCII):
+		value = escapes[re.match(r"'\\([ntrabfv\\'\"?])'\Z", token, re.ASCII).group(1)]
+	return value if value is not None and value < 128 else None
+
+
+# Gets the length of an initializer, up to the next comma, semicolon, or closing brace, outside parentheses and quotes
+def get_initializer_length(input_, start):
+	level = 0
+	limit = len(input_)
+	i = start
+	while i < limit:
+		c = input_[i]
+		if c in ('"', "'"):
+			# Skip to the closing quote
+			i += 1
+			while i < limit and input_[i] != c:
+				if input_[i] == '\\':
+					i += 1
+				i += 1
+		elif c in ('(', '[', '{'):
+			level += 1
+		elif c in (')', ']', '}'):
+			if not level:
+				break
+			level -= 1
+		elif c in (',', ';') and not level:
+			break
+		i += 1
+	return i - start
 
 
 # Can get simple tokens, e.g. numbers and variables
@@ -990,6 +1036,44 @@ def _extents(message):
 	if count in (1, 2, 3):
 		o, o_start, o_finish = get_token_extent(message.get('locations', [])[0])
 	return o, o_start, o_finish, p, p_start, p_finish, q, q_start, q_finish
+
+
+def process_integer_initializer(lines, message, modified, initializers):
+	if len(message.get('locations', [])) == 1:
+		l, start, finish = get_token_extent(message.get('locations', [])[0])
+		# Convert every integer initializer on the line in the same pass, as for process_initializer
+		if l not in modified or l in initializers:
+			line = lines[l]
+			token = php_rtrim(php_substr(line, start, get_initializer_length(line, start)))
+			if token != '':
+				value = fn = ''
+				# An integer literal or ASCII character constant is written in decimal, which postprocess converts to an
+				# FLT literal
+				m = re.match(r'([-+]?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([uUlL]*)\Z', token, re.ASCII)
+				c = character_constant_value(token)
+				if m:
+					digits = m.group(2)
+					base = 16 if digits[:2] in ('0x', '0X') else 8 if digits.startswith('0') else 10
+					value = m.group(1) + str(int(digits, base))
+					fn = 'flt_ultof' if 'u' in m.group(3).lower() else 'flt_ltof'
+				elif c is not None:
+					value = str(c)
+					fn = 'flt_ltof'
+				elif re.match(r'[A-Za-z0-9_\s()+*-]+\Z', token, re.ASCII):
+					# Only names, numbers, +, -, *, and parentheses, which evaluate as in C for any final passes
+					value = token
+					fn = 'flt_ltof'
+				if fn != '':
+					# Replace only this occurrence, after the other messages are processed
+					initializers.setdefault(l, {})[start] = (token, fn + '(' + value + ')')
+					if l not in modified:
+						modified.append(l)
+				else:
+					process_unhandled(message)
+			else:
+				process_unhandled(message)
+	else:
+		process_unhandled(message)
 
 
 def process_arithmetic_binary_operands(lines, message, modified):
