@@ -32,11 +32,13 @@ For the `cc65` suite, you will probably want to do something like this. Assumes 
 
 ```
 	cd «flt-repo»/flt
-	python3 flt.py -i eg/averages.c -o eg/averages-flt.c -x '-I «cc65-repo»/cc65/include'
+	python3 flt.py -i eg/averages.c -o eg/averages-flt.c -x '«target-macros» -I «cc65-repo»/cc65/include'
 	cc65 -t «target» eg/averages-flt.c
 	ca65 -t «target» eg/averages-flt.s
 	ld65 -o eg/averages -t «target» eg/averages-flt.o flt-«target».lib -L «cc65-repo»/cc65/lib «target».lib
 ```
+
+Because `flt.py` uses `gcc` to read the `cc65` headers, pass it the macros `cc65` predefines for the target as `«target-macros»`, so it sees the same declarations, e.g. `-D__C64__ -D__CBM__` for `c64`, `-D__CX16__ -D__CBM__` for `cx16`, `-D__APPLE2__ -D__APPLE2ENH__` for `apple2enh`, and `-D__ATARI__` for `atari`. `«flt-repo»/flt/eg/build-cc65` finds them automatically by preprocessing a probe with `cc65`.
 
 Another interesting example is `«flt-repo»/flt/eg/paranoia.c` adapted by [Sumner & Gay](https://people.math.sc.edu/Burkardt/c_src/paranoia/paranoia.html). Building and running this will demonstrate that FLT passes Kahan's classic floating-point stress test without a single reported flaw or defect.
 
