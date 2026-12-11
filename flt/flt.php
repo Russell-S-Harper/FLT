@@ -198,8 +198,9 @@ function preprocess($code, $pass, $extra) {
 	file_put_contents($i_file, $code);
 	shell_exec('gcc -fdiagnostics-format=text -E -I. -include flt-parse.h -include flt.h '.$extra.' '.$i_file.' > '.$o_file.' 2> '.$e_file);
 	$code = file_get_contents($o_file);
-	// Convert backslash and double quote escape sequences
-	$code = str_replace(array('\\\\', '\\"'), array('\x5c', '\x22'), $code);
+	// Convert backslash and double quote escape sequences to octal, which unlike hex is limited to three digits,
+	// then any unescaped double quote character constant, which would otherwise unbalance the strings hidden below
+	$code = str_replace(array('\\\\', '\\"', '\'"\''), array('\134', '\042', '\'\042\''), $code);
 	// Temporarily hide all strings
 	preg_match_all('/"[^"]*"/', $code, $matches);
 	foreach ($matches[0] as $index => $match) {

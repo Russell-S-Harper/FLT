@@ -440,8 +440,9 @@ def preprocess(code, pass_, extra):
 	write_file(i_file, code)
 	shell_exec('gcc -fdiagnostics-format=text -E -I. -include flt-parse.h -include flt.h ' + extra + ' ' + i_file + ' > ' + o_file + ' 2> ' + e_file)
 	code = read_file(o_file)
-	# Convert backslash and double quote escape sequences
-	code = code.replace('\\\\', '\\x5c').replace('\\"', '\\x22')
+	# Convert backslash and double quote escape sequences to octal, which unlike hex is limited to three digits,
+	# then any unescaped double quote character constant, which would otherwise unbalance the strings hidden below
+	code = code.replace('\\\\', '\\134').replace('\\"', '\\042').replace('\'"\'', '\'\\042\'')
 	# Temporarily hide all strings
 	matches = re.findall(r'"[^"]*"', code, re.ASCII)
 	for index, string in enumerate(matches):
