@@ -517,13 +517,20 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 	pass_ = ('0' + str(pass_))[-2:]
 	# To keep track of which lines were modified
 	modified = []
+	# To keep track of the initializers evaluated on each line, by position
+	initializers = {}
 	# Do a compile and get the messages
 	i_file = '__FLT_TMP_' + pass_ + '.c'
 	e_file = '__FLT_TMP_' + pass_ + '.json'
 	write_file(i_file, EOL.join(lines.values()))
-	# Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors
-	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion -fdiagnostics-format=json -c ' + i_file + ' 2> ' + e_file)
+	# Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors; the final
+	# passes compile as C89, as cc65 does, so that gcc also reports non-constant initializers of local arrays and structs
+	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion' + (' -std=gnu89 -Wpedantic' if final_passes else '') + ' -fdiagnostics-format=json -c ' + i_file + ' 2> ' + e_file)
 	messages = json_decode(read_file(e_file)) or []
+	# The final passes only set initializers, so keep only those messages
+	if final_passes and messages:
+		messages = [message for message in messages
+			if message['message'] in ('initializer element is not constant', 'initializer element is not computable at load time')]
 	# Join any multiline messages
 	join_multiline_messages(lines, messages, modified)
 	# Continue processing
@@ -536,9 +543,9 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 						+ lines[l] + EOL
 						+ '.' * start + '*' * (finish - start + 1) + EOL)
 		text = message['message']
-		if text == 'initializer element is not constant':
+		if text in ('initializer element is not constant', 'initializer element is not computable at load time'):
 			if final_passes:
-				process_initializer(lines, message, modified)
+				process_initializer(lines, message, modified, initializers)
 		elif text == 'invalid initializer':
 			if not final_passes:
 				process_unhandled(message)
@@ -629,6 +636,11 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 					process_ignored(message)
 			else:
 				process_unhandled(message)
+	# Replace the initializers evaluated on each line, from last to first so the earlier positions remain valid
+	for l, replacements in initializers.items():
+		for position in sorted(replacements, reverse=True):
+			token, replacement = replacements[position]
+			lines[l] = lines[l][:position] + replacement + lines[l][position + len(token):]
 	# Tidy up
 	if modified:
 		lines.reindex_non_empty()
@@ -939,10 +951,12 @@ def php_evaluate(expression):
 	return value
 
 
-def process_initializer(lines, message, modified):
+def process_initializer(lines, message, modified, initializers):
 	if len(message.get('locations', [])) == 1:
 		l, start, finish = get_token_extent(message.get('locations', [])[0])
-		if l not in modified:
+		# Evaluate every initializer on the line in the same pass: once one is replaced, gcc reads the next ones as
+		# initializing the members of the parse FLT struct, and no longer reports them as not constant
+		if l not in modified or l in initializers:
 			line = lines[l]
 			p = php_substr(line, start)
 			# Evaluate the initializer if possible
@@ -951,11 +965,13 @@ def process_initializer(lines, message, modified):
 				try:
 					result = php_evaluate(token)
 					if php_is_numeric(result):
-						lines[l] = line.replace(token, '0x' + php_pack_g_hex(result) + ' /* ' + php_sprintf_g(result) + ' */')
-						modified.append(l)
+						# Replace only this occurrence, after the other messages are processed
+						initializers.setdefault(l, {})[line.find(token, start)] = (token, '0x' + php_pack_g_hex(result) + ' /* ' + php_sprintf_g(result) + ' */')
+						if l not in modified:
+							modified.append(l)
 				except EvaluationError:
 					process_unhandled(message)
-			else:
+			elif l not in initializers:
 				# Can find anything? Might be on the next line.
 				merge_next_line(lines, modified, l)
 	else:
