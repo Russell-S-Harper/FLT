@@ -777,7 +777,7 @@ static bool test_flt_atof() {
 		}
 	}
 	printf("atof 0x%04X\n", crc);
-	return crc == 0x7447;
+	return crc == 0x009F;
 }
 
 static bool test_flt_ftoa() {
@@ -792,7 +792,7 @@ static bool test_flt_ftoa() {
 		}
 	}
 	printf("ftoa 0x%04X\n", crc);
-	return crc == 0xBE54;
+	return crc == 0x34DB;
 }
 
 static bool test_flt_ltof() {

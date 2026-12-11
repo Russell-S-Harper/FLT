@@ -27,8 +27,8 @@ typedef enum { E_BEFORE = 1, E_AFTER } E_ROUNDING;
 int g_flt_last_scanf_result;
 
 static void flt_tmp_prepare_constants();
-static const char *flt_tmp_e_format(flt_tmp *pt, const char *format);
-static const char *flt_tmp_f_format(flt_tmp *pt, const char *format);
+static const char *flt_tmp_e_format(flt_tmp *pt, const char *format, const int precision);
+static const char *flt_tmp_f_format(flt_tmp *pt, const char *format, const int precision);
 static const char *flt_tmp_g_format(flt_tmp *pt, const char *format);
 static int flt_tmp_normalize_to_base_10(flt_tmp *pt, int precision, const E_ROUNDING rounding);
 static char flt_tmp_get_next_digit(flt_tmp *pt);
@@ -219,27 +219,26 @@ const char *flt_ftoa(const FLT f, const char *format) {
 	flt_tmp t;
 	flt_to_tmp(&f, &t);
 	if (strchr(format, 'e') || strchr(format, 'E'))
-		return flt_tmp_e_format(&t, format);
+		return flt_tmp_e_format(&t, format, printf_precision(format));
 	else if (strchr(format, 'f') || strchr(format, 'F'))
-		return flt_tmp_f_format(&t, format);
+		return flt_tmp_f_format(&t, format, printf_precision(format));
 	else
 		return flt_tmp_g_format(&t, format);
 }
 
-static const char *flt_tmp_e_format(flt_tmp *pt, const char *format) {
-	/* Formats recognized: /%\+?(\.[0-9])?[EeGg]/ */
+static const char *flt_tmp_e_format(flt_tmp *pt, const char *format, const int precision) {
+	/* Formats recognized: /%\+?(\.[0-9])?[EeGg]/, with the precision as the number of digits after the decimal marker */
 	/* Using a larger buffer to allow multiple calls in one printf statement, i.e. up to 15. */
 	static char _strings[FMT_E_BFR_LEN];
 	static int _index = 0;
 	flt_tmp u;
 	char *string;
-	int base_10_exponent, precision, i, j;
+	int base_10_exponent, i, j;
 	/* Advance the index */
 	string = _strings + _index;
 	_index = (_index + FMT_E_MAX_LEN) % FMT_E_BFR_LEN;
 	/* Continue */
 	i = 0;
-	precision = printf_precision(format);
 	if (pt->c == E_NORMAL) {
 		flt_tmp_prepare_constants();
 		flt_tmp_initialize(&u, pt->c, 0, pt->m, pt->e);
@@ -280,19 +279,18 @@ static const char *flt_tmp_e_format(flt_tmp *pt, const char *format) {
 	return printf_post_process(string, format, precision);
 }
 
-static const char *flt_tmp_f_format(flt_tmp *pt, const char *format) {
-	/* Formats recognized: /%\+?(\.[0-9])?[FfGg]/ */
+static const char *flt_tmp_f_format(flt_tmp *pt, const char *format, const int precision) {
+	/* Formats recognized: /%\+?(\.[0-9])?[FfGg]/, with the precision as the number of digits after the decimal marker */
 	/* Using a larger buffer to allow multiple calls in one printf statement, i.e. up to 5. */
 	static char _strings[FMT_F_BFR_LEN];
 	static int _index = 0;
 	flt_tmp u;
 	char *string;
-	int base_10_exponent, precision, maximum_digits, limit, i, j;
+	int base_10_exponent, maximum_digits, limit, i, j;
 	/* Advance the index */
 	string = _strings + _index;
 	_index = (_index + FMT_F_MAX_LEN) % FMT_F_BFR_LEN;
 	/* Continue */
-	precision = printf_precision(format);
 	if (pt->c == E_NORMAL) {
 		i = 0;
 		maximum_digits = 10;
@@ -341,13 +339,20 @@ static const char *flt_tmp_f_format(flt_tmp *pt, const char *format) {
 
 static const char *flt_tmp_g_format(flt_tmp *pt, const char *format) {
 	flt_tmp u;
-	/* Shortcut to handle zero */
-	if (pt->c == E_ZERO)
-		return flt_tmp_f_format(pt, format);
+	int precision, base_10_exponent;
+	/* The precision is the number of significant digits, at least one */
+	if (!(precision = printf_precision(format)))
+		precision = 1;
+	/* Shortcut to handle zero, infinity, and NaN */
+	if (pt->c != E_NORMAL)
+		return flt_tmp_f_format(pt, format, precision - 1);
+	/* Get the base 10 exponent X after rounding to the precision P */
 	flt_tmp_prepare_constants();
 	flt_tmp_initialize(&u, pt->c, 0, pt->m, pt->e);
-	return flt_tmp_compare(&u, &k1e5, E_GREATER_THAN_OR_EQUAL_TO) || flt_tmp_compare(&u, &k1en5, E_LESS_THAN)?
-		flt_tmp_e_format(pt, format): flt_tmp_f_format(pt, format);
+	base_10_exponent = flt_tmp_normalize_to_base_10(&u, precision - 1, E_AFTER);
+	/* As in C, "E" format with P - 1 digits if X < -4 or X >= P, otherwise "F" format with P - 1 - X digits */
+	return base_10_exponent < -4 || base_10_exponent >= precision?
+		flt_tmp_e_format(pt, format, precision - 1): flt_tmp_f_format(pt, format, precision - 1 - base_10_exponent);
 }
 
 static int flt_tmp_normalize_to_base_10(flt_tmp *pt, int precision, const E_ROUNDING rounding) {
