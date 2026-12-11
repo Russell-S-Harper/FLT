@@ -32,22 +32,15 @@ FLT flt_ultof(const uint32_t a) {
 }
 
 int32_t flt_ftol(const FLT f) {
-	/* Default handles a lot of cases! */
+	/* Default handles a lot of cases, including NaN and magnitudes less than one! */
 	int32_t result = 0;
-	uint32_t mantissa;
-	flt_tmp t, u;
+	flt_tmp t;
 	flt_to_tmp(&f, &t);
-	/* Add one half for rounding */
-	flt_tmp_initialize(&u, E_NORMAL, t.s, TMP_1, -1);
-	flt_tmp_add(&t, &u);
+	/* Truncate toward zero, as C converts floating point to integers, saturating if out of range */
 	if (t.c == E_INFINITE || (t.c == E_NORMAL && t.e > TMP_1_BITS))
 		result = t.s? INT32_MIN: INT32_MAX;
 	else if (t.c == E_NORMAL && t.e >= 0) {
 		result = t.m >> (TMP_1_BITS - t.e);
-		/* Banker's "un-rounding" */
-		mantissa = t.m << (t.e + 2);
-		if (!mantissa && (result & 1))
-			--result;
 		if (t.s)
 			result = -result;
 	}
@@ -55,22 +48,15 @@ int32_t flt_ftol(const FLT f) {
 }
 
 uint32_t flt_ftoul(const FLT f) {
-	/* Default handles a lot of cases! */
-	uint32_t result = 0, mantissa;
-	flt_tmp t, u;
+	/* Default handles a lot of cases, including NaN, negative numbers, and magnitudes less than one! */
+	uint32_t result = 0;
+	flt_tmp t;
 	flt_to_tmp(&f, &t);
-	/* Add one half for rounding */
-	flt_tmp_initialize(&u, E_NORMAL, t.s, TMP_1, -1);
-	flt_tmp_add(&t, &u);
+	/* Truncate toward zero, as C converts floating point to integers, saturating if out of range */
 	if (t.c == E_INFINITE || (t.c == E_NORMAL && !t.s && t.e > TMP_2_BITS))
 		result = UINT32_MAX;
-	else if (t.c == E_NORMAL && !t.s && t.e >= 0) {
+	else if (t.c == E_NORMAL && !t.s && t.e >= 0)
 		result = (t.m << 1) >> (TMP_2_BITS - t.e);
-		/* Banker's "un-rounding" */
-		mantissa = t.m << (t.e + 2);
-		if (!mantissa && (result & 1))
-			--result;
-	}
 	return result;
 }
 
