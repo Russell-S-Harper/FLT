@@ -230,13 +230,21 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 	$pass = substr('0'.$pass, -2);
 	// To keep track of which lines were modified
 	$modified = array();
+	// To keep track of the initializers evaluated on each line, by position
+	$initializers = array();
 	// Do a compile and get the messages
 	$i_file = '__FLT_TMP_'.$pass.'.c';
 	$e_file = '__FLT_TMP_'.$pass.'.json';
 	file_put_contents($i_file, implode(PHP_EOL, $lines));
-	// Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors
-	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
+	// Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors; the final
+	// passes compile as C89, as cc65 does, so that gcc also reports non-constant initializers of local arrays and structs
+	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion'.($final_passes ? ' -std=gnu89 -Wpedantic' : '').' -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
 	$messages = json_decode(file_get_contents($e_file));
+	// The final passes only set initializers, so keep only those messages
+	if ($final_passes && $messages)
+		$messages = array_values(array_filter($messages, function($message) {
+			return in_array($message->message, array('initializer element is not constant', 'initializer element is not computable at load time'));
+		}));
 	// Join any multiline messages
 	join_multiline_messages($lines, $messages, $modified);
 	// Continue processing
@@ -252,8 +260,9 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 		}
 		switch ($message->message) {
 			case "initializer element is not constant":
+			case "initializer element is not computable at load time":
 				if ($final_passes)
-					process_initializer($lines, $message, $modified);
+					process_initializer($lines, $message, $modified, $initializers);
 				break;
 			case "invalid initializer":
 				if (!$final_passes)
@@ -359,6 +368,12 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 					process_unhandled($message);
 				break;
 		}
+	}
+	// Replace the initializers evaluated on each line, from last to first so the earlier positions remain valid
+	foreach ($initializers as $l => $replacements) {
+		krsort($replacements);
+		foreach ($replacements as $position => $replacement)
+			$lines[$l] = substr_replace($lines[$l], $replacement[1], $position, strlen($replacement[0]));
 	}
 	// Tidy up
 	if ($modified)
@@ -537,23 +552,27 @@ function flt_multiply($a, $b) { return $a * $b ; }
 function flt_divide($a, $b) { return $a / $b; }
 function flt_negated($a) { return -$a; }
 
-function process_initializer(&$lines, $message, &$modified) {
+function process_initializer(&$lines, $message, &$modified, &$initializers) {
 	if (count($message->locations) == 1) {
 		list($l, $start, $finish) = get_token_extent($message->locations[0]);
-		if (!in_array($l, $modified)) {
+		// Evaluate every initializer on the line in the same pass: once one is replaced, gcc reads the next ones as
+		// initializing the members of the parse FLT struct, and no longer reports them as not constant
+		if (!in_array($l, $modified) || isset($initializers[$l])) {
 			$line = $lines[$l];
 			$p = substr($line, $start);
 			// Evaluate the initializer if possible
 			if (($token = get_next_token($p)) != '') {
 				try {
 					if (is_numeric($result = eval('return '.$token.';'))) {
-						$lines[$l] = str_replace($token, '0x'.strtoupper(bin2hex(pack('G', $result))).' /* '.sprintf('%g', $result).' */', $line);
-						$modified[] = $l;
+						// Replace only this occurrence, after the other messages are processed
+						$initializers[$l][strpos($line, $token, $start)] = array($token, '0x'.strtoupper(bin2hex(pack('G', $result))).' /* '.sprintf('%g', $result).' */');
+						if (!in_array($l, $modified))
+							$modified[] = $l;
 					}
 				} catch (Throwable $e) {
     					process_unhandled($message);
 				}
-			} else
+			} else if (!isset($initializers[$l]))
 				// Can find anything? Might be on the next line.
 				merge_next_line($lines, $modified, $l);
 		}
