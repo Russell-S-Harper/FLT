@@ -12,6 +12,9 @@ define('FLT_TYPE_REGEX', 'FLT');
 
 define('INT_TYPE_REGEX', '(?:(?:unsigned|signed|char|short|int|long|size_t|u?int[0-9]+_t)\s*)+');
 
+// Marks an integer cast kept in front of its conversion from FLT, removed in postprocess
+define('CAST_MARKER', '/*FLT_CAST*/');
+
 define('FLT_LITERAL_REGEX',
 	'\b[0-9]+\.[0-9]+[Ee][-+]?[0-9]+[FfLl]?'
 	.'|\b[0-9]+\.[Ee][-+]?[0-9]+[FfLl]?'
@@ -230,13 +233,21 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 	$pass = substr('0'.$pass, -2);
 	// To keep track of which lines were modified
 	$modified = array();
+	// To keep track of the initializers evaluated on each line, by position
+	$initializers = array();
 	// Do a compile and get the messages
 	$i_file = '__FLT_TMP_'.$pass.'.c';
 	$e_file = '__FLT_TMP_'.$pass.'.json';
 	file_put_contents($i_file, implode(PHP_EOL, $lines));
-	// Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors
-	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
+	// Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors; the final
+	// passes compile as C89, as cc65 does, so that gcc also reports non-constant initializers of local arrays and structs
+	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion'.($final_passes ? ' -std=gnu89 -Wpedantic' : '').' -fdiagnostics-format=json -c '.$i_file.' 2> '.$e_file);
 	$messages = json_decode(file_get_contents($e_file));
+	// The final passes only set initializers, so keep only those messages
+	if ($final_passes && $messages)
+		$messages = array_values(array_filter($messages, function($message) {
+			return in_array($message->message, array('initializer element is not constant', 'initializer element is not computable at load time'));
+		}));
 	// Join any multiline messages
 	join_multiline_messages($lines, $messages, $modified);
 	// Continue processing
@@ -252,12 +263,14 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 		}
 		switch ($message->message) {
 			case "initializer element is not constant":
+			case "initializer element is not computable at load time":
 				if ($final_passes)
-					process_initializer($lines, $message, $modified);
+					process_initializer($lines, $message, $modified, $initializers);
 				break;
 			case "invalid initializer":
+			case "excess elements in struct initializer":
 				if (!$final_passes)
-					process_unhandled($message);
+					process_integer_initializer($lines, $message, $modified, $initializers);
 				break;
 			case "two or more data types in declaration specifiers":
 				process_non_gcc_extension($lines, $substitutions, $message, $modified);
@@ -278,10 +291,10 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 				process_increment_or_decrement($lines, $message, $modified, 'decrement');
 				break;
 			case "conversion to non-scalar type requested":
-				process_cast($lines, $message, $modified, FLT_TYPE_REGEX);
+				process_cast_conversion($lines, $message, $modified, FLT_TYPE_REGEX, 'flt_cast', 'flt_cast', false);
 				break;
 			case "aggregate value used where an integer was expected":
-				process_cast($lines, $message, $modified, INT_TYPE_REGEX);
+				process_cast_conversion($lines, $message, $modified, INT_TYPE_REGEX, 'flt_ftol', 'flt_ftoul', true);
 				break;
 			case "expected declaration specifiers or ‘...’ before ‘*’ token":
 				process_non_gcc_extension($lines, $substitutions, $message, $modified);
@@ -315,14 +328,19 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 					process_first_operand($lines, $message, $modified, $fn1);
 				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘[_a-zA-Z0-9]+’ \{aka ‘".INT_TYPE_REGEX."’\} and ‘FLT’\)/", $message->message))
 					process_first_operand($lines, $message, $modified, $fn1);
-				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘struct <anonymous>’ and ‘FLT’\)/", $message->message))
+				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘struct <anonymous>’ and ‘[^’]+’\)/", $message->message))
 					process_cast($lines, $message, $modified, FLT_TYPE_REGEX);
 				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘".INT_TYPE_REGEX."’\)/", $message->message))
 					process_second_operand($lines, $message, $modified, $fn1);
 				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘[_a-zA-Z0-9]+’ \{aka ‘".INT_TYPE_REGEX."’\}\)/", $message->message))
 					process_second_operand($lines, $message, $modified, $fn1);
-				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘struct <anonymous>’\)/", $message->message))
+				else if (preg_match("/invalid operands to binary [-\+\*\/<>=!]+ \(have ‘[^’]+’ and ‘struct <anonymous>’\)/", $message->message))
 					process_cast($lines, $message, $modified, FLT_TYPE_REGEX);
+				else if (preg_match("/incompatible type for argument 1 of ‘flt_ftou?l’/", $message->message)
+					&& preg_match("/^expected ‘FLT’ but argument is of type/", $message->children[0]->message))
+					process_conversion_rename($lines, $message, $modified, '');
+				else if (preg_match("/incompatible type for argument 1 of ‘flt_cast’/", $message->message))
+					process_conversion_rename($lines, $message, $modified, check_for_signed_or_unsigned($message->children[0], 'flt_ltof', 'flt_ultof'));
 				else if (preg_match("/incompatible type for argument [0-9]+ of ‘flt_[^’]+’/", $message->message))
 					process_incompatible_type($lines, $message, $modified, $fn1);
 				else if (preg_match("/incompatible type for argument [0-9]+ of ‘[^’]+’/", $message->message)
@@ -337,10 +355,13 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 					process_non_gcc_extension($lines, $substitutions, $message, $modified);
 				else if (preg_match("/conflicting types for built-in function ‘[^’]+’; expected ‘[^’]+’/", $message->message))
 					process_conflicting_types($lines, $substitutions, $message, $modified);
-				else if (preg_match("/incompatible types when initializing type ‘[^’]+’ using type ‘FLT’/", $message->message)) {
-					if ($debug)
-						process_ignored($message);
-				} else if (preg_match("/overflow in conversion from ‘[^’]+’ to ‘short int’ changes value from/", $message->message) && $message->kind != 'error') {
+				else if (preg_match("/incompatible types when initializing type ‘[^’]+’ using type ‘FLT’/", $message->message))
+					process_incompatible_type($lines, $message, $modified, $fn2);
+				else if (preg_match("/incompatible types when returning type ‘FLT’ but ‘[^’]+’(?: \{aka ‘[^’]+’\})? was expected/", $message->message))
+					process_incompatible_type($lines, $message, $modified, $fn2);
+				else if (preg_match("/incompatible types when returning type ‘[^’]+’(?: \{aka ‘[^’]+’\})? but ‘FLT’ was expected/", $message->message))
+					process_incompatible_type($lines, $message, $modified, $fn1);
+				else if (preg_match("/overflow in conversion from ‘[^’]+’ to ‘short int’ changes value from/", $message->message) && $message->kind != 'error') {
 					if ($debug)
 						process_ignored($message);
 				} else if (preg_match("/initialization of ‘[^’]+’ from ‘int’ makes pointer from integer without a cast/", $message->message) && $message->kind != 'error') {
@@ -360,6 +381,12 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 				break;
 		}
 	}
+	// Replace the initializers evaluated on each line, from last to first so the earlier positions remain valid
+	foreach ($initializers as $l => $replacements) {
+		krsort($replacements);
+		foreach ($replacements as $position => $replacement)
+			$lines[$l] = substr_replace($lines[$l], $replacement[1], $position, strlen($replacement[0]));
+	}
 	// Tidy up
 	if ($modified)
 		$lines = array_values(array_filter($lines, function($line) { return strlen($line); }));
@@ -370,10 +397,12 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 function postprocess($lines, $substitutions) {
 	// Get the code back
 	$code = implode(PHP_EOL, $lines);
+	// Remove the cast markers, and the probe for casts to FLT, whose operands were already FLT
+	$code = str_replace(array(CAST_MARKER, 'FLT flt_cast(FLT f);'.PHP_EOL, 'flt_cast('), array('', '', '('), $code);
 	// Correct the typedef for FLT
 	$code = preg_replace(
 		array(
-			'/typedef struct \{short h1, h2;\} FLT;/',
+			'/typedef struct \{short : 16, : 16;\} FLT;/',
 			'/(typedef enum \{E_INFINITE = 1, E_NAN, E_NORMAL, E_SUBNORMAL, E_ZERO\} E_CLASS;)/'
 		),array(
 			'/* Converted to FLT using '.basename(__FILE__).' v'.FLT_VERSION.' on '.gmdate('c').' */',
@@ -410,6 +439,115 @@ function get_token_extent($location) {
 		}
 	}
 	return array($line, $min, $max);
+}
+
+// Gets the value of an ASCII character constant, e.g. 'A', '\n', '\042', or '\x41', otherwise false
+function character_constant_value($token) {
+	$escapes = array('n' => 10, 't' => 9, 'r' => 13, 'a' => 7, 'b' => 8, 'f' => 12, 'v' => 11, '\\' => 92, '\'' => 39, '"' => 34, '?' => 63);
+	$value = false;
+	if (preg_match('/^\'([^\\\\\'])\'$/', $token, $matches))
+		$value = ord($matches[1]);
+	else if (preg_match('/^\'\\\\([0-7]{1,3})\'$/', $token, $matches))
+		$value = octdec($matches[1]);
+	else if (preg_match('/^\'\\\\x([0-9a-fA-F]{1,2})\'$/', $token, $matches))
+		$value = hexdec($matches[1]);
+	else if (preg_match('/^\'\\\\([ntrabfv\\\\\'"?])\'$/', $token, $matches))
+		$value = $escapes[$matches[1]];
+	return $value !== false && $value < 128 ? $value : false;
+}
+
+// Gets the length of a cast operand: any prefix operators, a name, number, quoted constant, or parenthesized expression,
+// then any calls, subscripts, members, and postfix operators, otherwise zero
+function get_cast_operand_length($input, $start) {
+	$limit = strlen($input);
+	$i = $start;
+	while ($i < $limit && strpos('-+!~*&', $input[$i]) !== false)
+		while (++$i < $limit && ctype_space($input[$i]));
+	if ($i < $limit && (ctype_alnum($input[$i]) || $input[$i] == '_'))
+		while (++$i < $limit && (ctype_alnum($input[$i]) || $input[$i] == '_'));
+	else if ($i < $limit && strpos('(\'"', $input[$i]) !== false) {
+		$length = get_group_length($input, $i);
+		// Another cast? Then include its operand
+		if (preg_match('/^\(\s*(?:'.FLT_TYPE_REGEX.'|'.INT_TYPE_REGEX.')\s*\)$/', substr($input, $i, $length))) {
+			for ($j = $i + $length; $j < $limit && ctype_space($input[$j]); ++$j);
+			if ($operand = get_cast_operand_length($input, $j))
+				return $j + $operand - $start;
+		}
+		$i += $length;
+	} else
+		return 0;
+	return $i + get_postfix_length($input, $i) - $start;
+}
+
+// Gets the length of any calls, subscripts, members, and postfix operators
+function get_postfix_length($input, $start) {
+	$limit = strlen($input);
+	$i = $start;
+	while (true) {
+		for ($j = $i; $j < $limit && ctype_space($input[$j]); ++$j);
+		if ($j < $limit && strpos('([', $input[$j]) !== false)
+			$i = $j + get_group_length($input, $j);
+		else if ($j < $limit && ($input[$j] == '.' || substr($input, $j, 2) == '->')) {
+			for ($i = $j + ($input[$j] == '.'? 1: 2); $i < $limit && ctype_space($input[$i]); ++$i);
+			while ($i < $limit && (ctype_alnum($input[$i]) || $input[$i] == '_'))
+				++$i;
+		} else if (substr($input, $j, 2) == '++' || substr($input, $j, 2) == '--')
+			$i = $j + 2;
+		else
+			break;
+	}
+	return $i - $start;
+}
+
+// Extends a token to include any calls, subscripts, members, and postfix operators following it
+function get_token_with_postfix($input, $token) {
+	$position = strpos($input, $token);
+	return substr($input, $position, strlen($token) + get_postfix_length($input, $position + strlen($token)));
+}
+
+// Gets the length of a parenthesized or bracketed group, or quoted constant, starting at the opening character
+function get_group_length($input, $start) {
+	$level = 0;
+	$limit = strlen($input);
+	for ($i = $start; $i < $limit; ++$i) {
+		$c = $input[$i];
+		if ($c == '"' || $c == '\'') {
+			for (++$i; $i < $limit && $input[$i] != $c; ++$i)
+				if ($input[$i] == '\\')
+					++$i;
+			if (!$level)
+				break;
+		} else if ($c == '(' || $c == '[')
+			++$level;
+		else if ($c == ')' || $c == ']') {
+			if (!--$level)
+				break;
+		}
+	}
+	return min($i + 1, $limit) - $start;
+}
+
+// Gets the length of an initializer, up to the next comma, semicolon, or closing brace, outside parentheses and quotes
+function get_initializer_length($input, $start) {
+	$level = 0;
+	$limit = strlen($input);
+	for ($i = $start; $i < $limit; ++$i) {
+		$c = $input[$i];
+		if ($c == '"' || $c == '\'') {
+			// Skip to the closing quote
+			for (++$i; $i < $limit && $input[$i] != $c; ++$i)
+				if ($input[$i] == '\\')
+					++$i;
+		} else if ($c == '(' || $c == '[' || $c == '{')
+			++$level;
+		else if ($c == ')' || $c == ']' || $c == '}') {
+			if (!$level)
+				break;
+			--$level;
+		} else if (($c == ',' || $c == ';') && !$level)
+			break;
+	}
+	return $i - $start;
 }
 
 // Can get simple tokens, e.g. numbers and variables
@@ -537,25 +675,65 @@ function flt_multiply($a, $b) { return $a * $b ; }
 function flt_divide($a, $b) { return $a / $b; }
 function flt_negated($a) { return -$a; }
 
-function process_initializer(&$lines, $message, &$modified) {
+function process_initializer(&$lines, $message, &$modified, &$initializers) {
 	if (count($message->locations) == 1) {
 		list($l, $start, $finish) = get_token_extent($message->locations[0]);
-		if (!in_array($l, $modified)) {
+		// Evaluate every initializer on the line in the same pass: once one is replaced, gcc reads the next ones as
+		// initializing the members of the parse FLT struct, and no longer reports them as not constant
+		if (!in_array($l, $modified) || isset($initializers[$l])) {
 			$line = $lines[$l];
 			$p = substr($line, $start);
 			// Evaluate the initializer if possible
 			if (($token = get_next_token($p)) != '') {
 				try {
 					if (is_numeric($result = eval('return '.$token.';'))) {
-						$lines[$l] = str_replace($token, '0x'.strtoupper(bin2hex(pack('G', $result))).' /* '.sprintf('%g', $result).' */', $line);
-						$modified[] = $l;
+						// Replace only this occurrence, after the other messages are processed
+						$initializers[$l][strpos($line, $token, $start)] = array($token, '0x'.strtoupper(bin2hex(pack('G', $result))).' /* '.sprintf('%g', $result).' */');
+						if (!in_array($l, $modified))
+							$modified[] = $l;
 					}
 				} catch (Throwable $e) {
     					process_unhandled($message);
 				}
-			} else
+			} else if (!isset($initializers[$l]))
 				// Can find anything? Might be on the next line.
 				merge_next_line($lines, $modified, $l);
+		}
+	} else
+		process_unhandled($message);
+}
+
+function process_integer_initializer(&$lines, $message, &$modified, &$initializers) {
+	if (count($message->locations) == 1) {
+		list($l, $start, $finish) = get_token_extent($message->locations[0]);
+		// Convert every integer initializer on the line in the same pass, as for process_initializer
+		if (!in_array($l, $modified) || isset($initializers[$l])) {
+			$line = $lines[$l];
+			$token = rtrim(substr($line, $start, get_initializer_length($line, $start)));
+			if ($token != '') {
+				$value = $fn = '';
+				// An integer literal or ASCII character constant is written in decimal, which postprocess converts to an
+				// FLT literal
+				if (preg_match('/^([-+]?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([uUlL]*)$/', $token, $matches)) {
+					$value = $matches[1].intval($matches[2], 0);
+					$fn = stripos($matches[3], 'u') !== false ? 'flt_ultof' : 'flt_ltof';
+				} else if (($c = character_constant_value($token)) !== false) {
+					$value = (string)$c;
+					$fn = 'flt_ltof';
+				} else if (preg_match('/^[A-Za-z0-9_\s()+*-]+$/', $token)) {
+					// Only names, numbers, +, -, *, and parentheses, which evaluate as in C for any final passes
+					$value = $token;
+					$fn = 'flt_ltof';
+				}
+				if ($fn != '') {
+					// Replace only this occurrence, after the other messages are processed
+					$initializers[$l][$start] = array($token, $fn.'('.$value.')');
+					if (!in_array($l, $modified))
+						$modified[] = $l;
+				} else
+					process_unhandled($message);
+			} else
+				process_unhandled($message);
 		}
 	} else
 		process_unhandled($message);
@@ -770,6 +948,7 @@ function process_unary_minus(&$lines, $message, &$modified) {
 				$modified[] = $l;
 			// Update an expression
 			} else if (($token = get_next_token($p2)) != '') {
+				$token = get_token_with_postfix($p2, $token);
 				$working = explode($token, $p2, 2);
 				$p2 = $working[0].'flt_negated('.$token.')'.$working[1];
 				$lines[$l] = $p1.$p2;
@@ -804,6 +983,7 @@ function process_unary_exclamation_mark(&$lines, $message, &$modified) {
 			$p2 = substr($line, $finish + 1);
 			// Update an expression
 			if (($token = get_next_token($p2)) != '') {
+				$token = get_token_with_postfix($p2, $token);
 				$working = explode($token, $p2, 2);
 				$p2 = $working[0].'flt_iszero('.$token.')'.$working[1];
 				$lines[$l] = $p1.$p2;
@@ -835,6 +1015,44 @@ function process_increment_or_decrement(&$lines, $message, &$modified, $op) {
 				$modified[] = $l;
 			} else
 			// Didn't find anything? Likely across multiple lines, gcc doesn't give enough info to address this case
+				process_unhandled($message);
+		}
+	} else
+		process_unhandled($message);
+}
+
+function process_cast_conversion(&$lines, $message, &$modified, $regex, $signed, $unsigned, $keep_cast) {
+	foreach ($message->locations as $location) {
+		// gcc locates the statement, so convert the first cast after its start, unless already converted
+		list($l, $start, $finish) = get_token_extent($location);
+		if (!in_array($l, $modified)) {
+			$line = $lines[$l];
+			if (preg_match('/\(\s*('.$regex.')\s*\)(?!'.preg_quote(CAST_MARKER, '/').')\s*/', $line, $matches, PREG_OFFSET_CAPTURE, $start)
+					&& ($length = get_cast_operand_length($line, $offset = $matches[0][1] + strlen($matches[0][0])))) {
+				$type = trim($matches[1][0]);
+				$fn = (strpos($type, 'unsigned') !== false || preg_match('/uint[0-9]+_t/', $type))? $unsigned: $signed;
+				// Keep an integer cast, e.g. for (char), marked so it isn't converted again
+				$lines[$l] = substr($line, 0, $matches[0][1]).($keep_cast? '('.$type.')'.CAST_MARKER: '')
+					.$fn.'('.substr($line, $offset, $length).')'.substr($line, $offset + $length);
+				$modified[] = $l;
+			} else
+				// Didn't find anything? Likely a cast across multiple lines, gcc doesn't give enough info to address this case
+				process_unhandled($message);
+		}
+	}
+}
+
+function process_conversion_rename(&$lines, $message, &$modified, $fn) {
+	// Renames the conversion of a cast's operand: to the conversion for its type for a cast to FLT, or removes it for a
+	// cast to an integer of an operand that wasn't FLT, i.e. another cast
+	if (count($message->locations) == 1) {
+		list($l, $start, $finish) = get_token_extent($message->locations[0]);
+		if (!in_array($l, $modified)) {
+			$line = $lines[$l];
+			if (preg_match('/(flt_(?:ftou?l|cast))\s*\(\s*$/', substr($line, 0, $start), $matches, PREG_OFFSET_CAPTURE)) {
+				$lines[$l] = substr($line, 0, $matches[1][1]).$fn.substr($line, $matches[1][1] + strlen($matches[1][0]));
+				$modified[] = $l;
+			} else
 				process_unhandled($message);
 		}
 	} else

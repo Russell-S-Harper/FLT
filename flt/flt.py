@@ -25,6 +25,9 @@ FLT_TYPE_REGEX = 'FLT'
 
 INT_TYPE_REGEX = r'(?:(?:unsigned|signed|char|short|int|long|size_t|u?int[0-9]+_t)\s*)+'
 
+# Marks an integer cast kept in front of its conversion from FLT, removed in postprocess
+CAST_MARKER = '/*FLT_CAST*/'
+
 FLT_LITERAL_REGEX = (
 	r'\b[0-9]+\.[0-9]+[Ee][-+]?[0-9]+[FfLl]?'
 	r'|\b[0-9]+\.[Ee][-+]?[0-9]+[FfLl]?'
@@ -107,6 +110,10 @@ def php_substr(s, start, length=None):
 		end = n + length
 		return s[start:end] if end > start else ''
 	return s[start:start + length]
+
+
+def php_rtrim(s):
+	return s.rstrip(' \t\n\r\0\x0b')
 
 
 def php_char(s, i):
@@ -486,10 +493,10 @@ P = [B(pattern) for pattern in (
 	r'invalid operands to binary (?:[<>]=?|[=!]=) \(have ‘FLT’ and ‘FLT’\)',
 	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘' + INT_TYPE_REGEX + r'’ and ‘FLT’\)',
 	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘[_a-zA-Z0-9]+’ \{aka ‘' + INT_TYPE_REGEX + r'’\} and ‘FLT’\)',
-	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘struct <anonymous>’ and ‘FLT’\)',
+	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘struct <anonymous>’ and ‘[^’]+’\)',
 	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘' + INT_TYPE_REGEX + r'’\)',
 	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘[_a-zA-Z0-9]+’ \{aka ‘' + INT_TYPE_REGEX + r'’\}\)',
-	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘FLT’ and ‘struct <anonymous>’\)',
+	r'invalid operands to binary [-\+\*\/<>=!]+ \(have ‘[^’]+’ and ‘struct <anonymous>’\)',
 	r'incompatible type for argument [0-9]+ of ‘flt_[^’]+’',
 	r'incompatible type for argument [0-9]+ of ‘[^’]+’',
 	r'expected ‘' + INT_TYPE_REGEX + r'’ but argument is of type ‘FLT’',
@@ -503,6 +510,11 @@ P = [B(pattern) for pattern in (
 	r'initialization of ‘[^’]+’ from ‘int’ makes pointer from integer without a cast',
 	r'(?:incompatible)? *implicit declaration of (?:built-in)? *function ‘[^’]+’',
 	r'unknown type name ‘[^’]+’',
+	r'incompatible type for argument 1 of ‘flt_ftou?l’',
+	r'^expected ‘FLT’ but argument is of type',
+	r'incompatible type for argument 1 of ‘flt_cast’',
+	r'incompatible types when returning type ‘FLT’ but ‘[^’]+’(?: \{aka ‘[^’]+’\})? was expected',
+	r'incompatible types when returning type ‘[^’]+’(?: \{aka ‘[^’]+’\})? but ‘FLT’ was expected',
 )]
 
 
@@ -517,13 +529,20 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 	pass_ = ('0' + str(pass_))[-2:]
 	# To keep track of which lines were modified
 	modified = []
+	# To keep track of the initializers evaluated on each line, by position
+	initializers = {}
 	# Do a compile and get the messages
 	i_file = '__FLT_TMP_' + pass_ + '.c'
 	e_file = '__FLT_TMP_' + pass_ + '.json'
 	write_file(i_file, EOL.join(lines.values()))
-	# Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors
-	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion -fdiagnostics-format=json -c ' + i_file + ' 2> ' + e_file)
+	# Suppress implicit-function-declaration and int-conversion because gcc 15 makes these warnings into errors; the final
+	# passes compile as C89, as cc65 does, so that gcc also reports non-constant initializers of local arrays and structs
+	shell_exec('gcc -Wno-error=implicit-function-declaration -Wno-error=int-conversion' + (' -std=gnu89 -Wpedantic' if final_passes else '') + ' -fdiagnostics-format=json -c ' + i_file + ' 2> ' + e_file)
 	messages = json_decode(read_file(e_file)) or []
+	# The final passes only set initializers, so keep only those messages
+	if final_passes and messages:
+		messages = [message for message in messages
+			if message['message'] in ('initializer element is not constant', 'initializer element is not computable at load time')]
 	# Join any multiline messages
 	join_multiline_messages(lines, messages, modified)
 	# Continue processing
@@ -536,12 +555,12 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 						+ lines[l] + EOL
 						+ '.' * start + '*' * (finish - start + 1) + EOL)
 		text = message['message']
-		if text == 'initializer element is not constant':
+		if text in ('initializer element is not constant', 'initializer element is not computable at load time'):
 			if final_passes:
-				process_initializer(lines, message, modified)
-		elif text == 'invalid initializer':
+				process_initializer(lines, message, modified, initializers)
+		elif text in ('invalid initializer', 'excess elements in struct initializer'):
 			if not final_passes:
-				process_unhandled(message)
+				process_integer_initializer(lines, message, modified, initializers)
 		elif text == 'two or more data types in declaration specifiers':
 			process_non_gcc_extension(lines, substitutions, message, modified)
 		elif text == 'wrong type argument to unary minus':
@@ -555,9 +574,9 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 		elif text == 'wrong type argument to decrement':
 			process_increment_or_decrement(lines, message, modified, 'decrement')
 		elif text == 'conversion to non-scalar type requested':
-			process_cast(lines, message, modified, FLT_TYPE_REGEX)
+			process_cast_conversion(lines, message, modified, FLT_TYPE_REGEX, 'flt_cast', 'flt_cast', False)
 		elif text == 'aggregate value used where an integer was expected':
-			process_cast(lines, message, modified, INT_TYPE_REGEX)
+			process_cast_conversion(lines, message, modified, INT_TYPE_REGEX, 'flt_ftol', 'flt_ftoul', True)
 		elif text == M['expected declaration specifiers or ‘...’ before ‘*’ token']:
 			process_non_gcc_extension(lines, substitutions, message, modified)
 		# Ignoring these cc65 vs. gcc incompatibilities
@@ -596,6 +615,10 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 				process_second_operand(lines, message, modified, fn1)
 			elif match(P[11], text):
 				process_cast(lines, message, modified, FLT_TYPE_REGEX)
+			elif match(P[25], text) and match(P[26], first_child(message)['message']):
+				process_conversion_rename(lines, message, modified, '')
+			elif match(P[27], text):
+				process_conversion_rename(lines, message, modified, check_for_signed_or_unsigned(first_child(message), 'flt_ltof', 'flt_ultof'))
 			elif match(P[12], text):
 				process_incompatible_type(lines, message, modified, fn1)
 			elif match(P[13], text) and (match(P[14], first_child(message)['message'])
@@ -610,8 +633,11 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 			elif match(P[19], text):
 				process_conflicting_types(lines, substitutions, message, modified)
 			elif match(P[20], text):
-				if debug:
-					process_ignored(message)
+				process_incompatible_type(lines, message, modified, fn2)
+			elif match(P[28], text):
+				process_incompatible_type(lines, message, modified, fn2)
+			elif match(P[29], text):
+				process_incompatible_type(lines, message, modified, fn1)
 			elif match(P[21], text) and message['kind'] != 'error':
 				if debug:
 					process_ignored(message)
@@ -629,6 +655,11 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 					process_ignored(message)
 			else:
 				process_unhandled(message)
+	# Replace the initializers evaluated on each line, from last to first so the earlier positions remain valid
+	for l, replacements in initializers.items():
+		for position in sorted(replacements, reverse=True):
+			token, replacement = replacements[position]
+			lines[l] = lines[l][:position] + replacement + lines[l][position + len(token):]
 	# Tidy up
 	if modified:
 		lines.reindex_non_empty()
@@ -639,9 +670,11 @@ def compile_(lines, substitutions, pass_, debug, final_passes=False):
 def postprocess(lines, substitutions):
 	# Get the code back
 	code = EOL.join(lines.values())
+	# Remove the cast markers, and the probe for casts to FLT, whose operands were already FLT
+	code = code.replace(CAST_MARKER, '').replace('FLT flt_cast(FLT f);' + EOL, '').replace('flt_cast(', '(')
 	# Correct the typedef for FLT
 	comment = '/* Converted to FLT using ' + os.path.basename(__file__) + ' v' + FLT_VERSION + ' on ' + php_gmdate_c() + ' */'
-	code = replace(r'typedef struct \{short h1, h2;\} FLT;', lambda m: comment, code)
+	code = replace(r'typedef struct \{short : 16, : 16;\} FLT;', lambda m: comment, code)
 	code = replace(r'(typedef enum \{E_INFINITE = 1, E_NAN, E_NORMAL, E_SUBNORMAL, E_ZERO\} E_CLASS;)', lambda m: 'typedef uint32_t FLT;' + EOL + m.group(1), code)
 
 	# Convert flt_atof("###"), flt_ltof(###), and flt_ultof(###) to compatible literals
@@ -670,6 +703,145 @@ def get_token_extent(location):
 			if max_ < c:
 				max_ = c
 	return line, min_, max_
+
+
+# Gets the value of an ASCII character constant, e.g. 'A', '\n', '\042', or '\x41', otherwise None
+def character_constant_value(token):
+	escapes = {'n': 10, 't': 9, 'r': 13, 'a': 7, 'b': 8, 'f': 12, 'v': 11, '\\': 92, "'": 39, '"': 34, '?': 63}
+	value = None
+	m = re.match(r"'([^\\'])'\Z", token, re.ASCII)
+	if m:
+		value = ord(m.group(1))
+	elif re.match(r"'\\([0-7]{1,3})'\Z", token, re.ASCII):
+		value = int(re.match(r"'\\([0-7]{1,3})'\Z", token, re.ASCII).group(1), 8)
+	elif re.match(r"'\\x([0-9a-fA-F]{1,2})'\Z", token, re.ASCII):
+		value = int(re.match(r"'\\x([0-9a-fA-F]{1,2})'\Z", token, re.ASCII).group(1), 16)
+	elif re.match(r"'\\([ntrabfv\\'\"?])'\Z", token, re.ASCII):
+		value = escapes[re.match(r"'\\([ntrabfv\\'\"?])'\Z", token, re.ASCII).group(1)]
+	return value if value is not None and value < 128 else None
+
+
+# Gets the length of a cast operand: any prefix operators, a name, number, quoted constant, or parenthesized expression,
+# then any calls, subscripts, members, and postfix operators, otherwise zero
+def get_cast_operand_length(input_, start):
+	limit = len(input_)
+	i = start
+
+	def word(c):
+		return c.isascii() and (c.isalnum() or c == '_')
+
+	def space(c):
+		return c in ' \t\n\r\x0b\f'
+
+	while i < limit and input_[i] in '-+!~*&':
+		i += 1
+		while i < limit and space(input_[i]):
+			i += 1
+	if i < limit and word(input_[i]):
+		i += 1
+		while i < limit and word(input_[i]):
+			i += 1
+	elif i < limit and input_[i] in '(\'"':
+		length = get_group_length(input_, i)
+		# Another cast? Then include its operand
+		if re.match(r'\(\s*(?:' + FLT_TYPE_REGEX + '|' + INT_TYPE_REGEX + r')\s*\)\Z', input_[i:i + length], re.ASCII):
+			j = i + length
+			while j < limit and space(input_[j]):
+				j += 1
+			operand = get_cast_operand_length(input_, j)
+			if operand:
+				return j + operand - start
+		i += length
+	else:
+		return 0
+	return i + get_postfix_length(input_, i) - start
+
+
+# Gets the length of any calls, subscripts, members, and postfix operators
+def get_postfix_length(input_, start):
+	limit = len(input_)
+	i = start
+
+	def word(c):
+		return c.isascii() and (c.isalnum() or c == '_')
+
+	def space(c):
+		return c in ' \t\n\r\x0b\f'
+
+	while True:
+		j = i
+		while j < limit and space(input_[j]):
+			j += 1
+		if j < limit and input_[j] in '([':
+			i = j + get_group_length(input_, j)
+		elif j < limit and (input_[j] == '.' or input_[j:j + 2] == '->'):
+			i = j + (1 if input_[j] == '.' else 2)
+			while i < limit and space(input_[i]):
+				i += 1
+			while i < limit and word(input_[i]):
+				i += 1
+		elif input_[j:j + 2] in ('++', '--'):
+			i = j + 2
+		else:
+			break
+	return i - start
+
+
+# Extends a token to include any calls, subscripts, members, and postfix operators following it
+def get_token_with_postfix(input_, token):
+	position = input_.find(token)
+	return input_[position:position + len(token) + get_postfix_length(input_, position + len(token))]
+
+
+# Gets the length of a parenthesized or bracketed group, or quoted constant, starting at the opening character
+def get_group_length(input_, start):
+	level = 0
+	limit = len(input_)
+	i = start
+	while i < limit:
+		c = input_[i]
+		if c in ('"', "'"):
+			i += 1
+			while i < limit and input_[i] != c:
+				if input_[i] == '\\':
+					i += 1
+				i += 1
+			if not level:
+				break
+		elif c in ('(', '['):
+			level += 1
+		elif c in (')', ']'):
+			level -= 1
+			if not level:
+				break
+		i += 1
+	return min(i + 1, limit) - start
+
+
+# Gets the length of an initializer, up to the next comma, semicolon, or closing brace, outside parentheses and quotes
+def get_initializer_length(input_, start):
+	level = 0
+	limit = len(input_)
+	i = start
+	while i < limit:
+		c = input_[i]
+		if c in ('"', "'"):
+			# Skip to the closing quote
+			i += 1
+			while i < limit and input_[i] != c:
+				if input_[i] == '\\':
+					i += 1
+				i += 1
+		elif c in ('(', '[', '{'):
+			level += 1
+		elif c in (')', ']', '}'):
+			if not level:
+				break
+			level -= 1
+		elif c in (',', ';') and not level:
+			break
+		i += 1
+	return i - start
 
 
 # Can get simple tokens, e.g. numbers and variables
@@ -939,10 +1111,12 @@ def php_evaluate(expression):
 	return value
 
 
-def process_initializer(lines, message, modified):
+def process_initializer(lines, message, modified, initializers):
 	if len(message.get('locations', [])) == 1:
 		l, start, finish = get_token_extent(message.get('locations', [])[0])
-		if l not in modified:
+		# Evaluate every initializer on the line in the same pass: once one is replaced, gcc reads the next ones as
+		# initializing the members of the parse FLT struct, and no longer reports them as not constant
+		if l not in modified or l in initializers:
 			line = lines[l]
 			p = php_substr(line, start)
 			# Evaluate the initializer if possible
@@ -951,11 +1125,13 @@ def process_initializer(lines, message, modified):
 				try:
 					result = php_evaluate(token)
 					if php_is_numeric(result):
-						lines[l] = line.replace(token, '0x' + php_pack_g_hex(result) + ' /* ' + php_sprintf_g(result) + ' */')
-						modified.append(l)
+						# Replace only this occurrence, after the other messages are processed
+						initializers.setdefault(l, {})[line.find(token, start)] = (token, '0x' + php_pack_g_hex(result) + ' /* ' + php_sprintf_g(result) + ' */')
+						if l not in modified:
+							modified.append(l)
 				except EvaluationError:
 					process_unhandled(message)
-			else:
+			elif l not in initializers:
 				# Can find anything? Might be on the next line.
 				merge_next_line(lines, modified, l)
 	else:
@@ -974,6 +1150,44 @@ def _extents(message):
 	if count in (1, 2, 3):
 		o, o_start, o_finish = get_token_extent(message.get('locations', [])[0])
 	return o, o_start, o_finish, p, p_start, p_finish, q, q_start, q_finish
+
+
+def process_integer_initializer(lines, message, modified, initializers):
+	if len(message.get('locations', [])) == 1:
+		l, start, finish = get_token_extent(message.get('locations', [])[0])
+		# Convert every integer initializer on the line in the same pass, as for process_initializer
+		if l not in modified or l in initializers:
+			line = lines[l]
+			token = php_rtrim(php_substr(line, start, get_initializer_length(line, start)))
+			if token != '':
+				value = fn = ''
+				# An integer literal or ASCII character constant is written in decimal, which postprocess converts to an
+				# FLT literal
+				m = re.match(r'([-+]?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([uUlL]*)\Z', token, re.ASCII)
+				c = character_constant_value(token)
+				if m:
+					digits = m.group(2)
+					base = 16 if digits[:2] in ('0x', '0X') else 8 if digits.startswith('0') else 10
+					value = m.group(1) + str(int(digits, base))
+					fn = 'flt_ultof' if 'u' in m.group(3).lower() else 'flt_ltof'
+				elif c is not None:
+					value = str(c)
+					fn = 'flt_ltof'
+				elif re.match(r'[A-Za-z0-9_\s()+*-]+\Z', token, re.ASCII):
+					# Only names, numbers, +, -, *, and parentheses, which evaluate as in C for any final passes
+					value = token
+					fn = 'flt_ltof'
+				if fn != '':
+					# Replace only this occurrence, after the other messages are processed
+					initializers.setdefault(l, {})[start] = (token, fn + '(' + value + ')')
+					if l not in modified:
+						modified.append(l)
+				else:
+					process_unhandled(message)
+			else:
+				process_unhandled(message)
+	else:
+		process_unhandled(message)
 
 
 def process_arithmetic_binary_operands(lines, message, modified):
@@ -1164,6 +1378,7 @@ def process_unary_minus(lines, message, modified):
 				token = get_next_token(p2)
 				# Update an expression
 				if token != '':
+					token = get_token_with_postfix(p2, token)
 					working = php_explode(token, p2, 2)
 					p2 = working[0] + 'flt_negated(' + token + ')' + (working[1] if len(working) > 1 else '')
 					lines[l] = p1 + p2
@@ -1197,6 +1412,7 @@ def process_unary_exclamation_mark(lines, message, modified):
 			token = get_next_token(p2)
 			# Update an expression
 			if token != '':
+				token = get_token_with_postfix(p2, token)
 				working = php_explode(token, p2, 2)
 				p2 = working[0] + 'flt_iszero(' + token + ')' + (working[1] if len(working) > 1 else '')
 				lines[l] = p1 + p2
@@ -1231,6 +1447,43 @@ def process_increment_or_decrement(lines, message, modified, op):
 				else:
 					# Didn't find anything? Likely across multiple lines, gcc doesn't give enough info to address this case
 					process_unhandled(message)
+	else:
+		process_unhandled(message)
+
+
+def process_cast_conversion(lines, message, modified, regex, signed, unsigned, keep_cast):
+	for location in message.get('locations', []):
+		# gcc locates the statement, so convert the first cast after its start, unless already converted
+		l, start, finish = get_token_extent(location)
+		if l not in modified:
+			line = lines[l]
+			m = re.compile(r'\(\s*(' + regex + r')\s*\)(?!' + re.escape(CAST_MARKER) + r')\s*', re.ASCII).search(line, max(start, 0))
+			length = get_cast_operand_length(line, m.end()) if m else 0
+			if length:
+				type_ = php_trim(m.group(1))
+				fn = unsigned if ('unsigned' in type_ or match('uint[0-9]+_t', type_)) else signed
+				# Keep an integer cast, e.g. for (char), marked so it isn't converted again
+				lines[l] = line[:m.start()] + ('(' + type_ + ')' + CAST_MARKER if keep_cast else '') \
+					+ fn + '(' + line[m.end():m.end() + length] + ')' + line[m.end() + length:]
+				modified.append(l)
+			else:
+				# Didn't find anything? Likely a cast across multiple lines, gcc doesn't give enough info to address this case
+				process_unhandled(message)
+
+
+def process_conversion_rename(lines, message, modified, fn):
+	# Renames the conversion of a cast's operand: to the conversion for its type for a cast to FLT, or removes it for a
+	# cast to an integer of an operand that wasn't FLT, i.e. another cast
+	if len(message.get('locations', [])) == 1:
+		l, start, finish = get_token_extent(message.get('locations', [])[0])
+		if l not in modified:
+			line = lines[l]
+			m = re.search(r'(flt_(?:ftou?l|cast))\s*\(\s*\Z', php_substr(line, 0, start), re.ASCII)
+			if m:
+				lines[l] = line[:m.start(1)] + fn + line[m.end(1):]
+				modified.append(l)
+			else:
+				process_unhandled(message)
 	else:
 		process_unhandled(message)
 

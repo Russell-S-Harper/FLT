@@ -5,7 +5,10 @@
 */
 #ifndef	_FLT_TDF
 #define	_FLT_TDF
-typedef struct {short h1, h2;} FLT;
+/* Unnamed bit-fields, so that an integer cannot initialize any part of an FLT, and gcc reports it */
+typedef struct {short : 16, : 16;} FLT;
+/* A cast to FLT is converted to this first, so that gcc reports the type of an integer argument */
+FLT flt_cast(FLT f);
 #endif	/* _FLT_TDF */
 
 /* To prevent inclusion of <math.h> and <float.h> */
