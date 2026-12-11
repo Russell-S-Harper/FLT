@@ -265,8 +265,9 @@ function compile(&$lines, &$substitutions, $pass, $debug, $final_passes = false)
 					process_initializer($lines, $message, $modified, $initializers);
 				break;
 			case "invalid initializer":
+			case "excess elements in struct initializer":
 				if (!$final_passes)
-					process_unhandled($message);
+					process_integer_initializer($lines, $message, $modified, $initializers);
 				break;
 			case "two or more data types in declaration specifiers":
 				process_non_gcc_extension($lines, $substitutions, $message, $modified);
@@ -388,7 +389,7 @@ function postprocess($lines, $substitutions) {
 	// Correct the typedef for FLT
 	$code = preg_replace(
 		array(
-			'/typedef struct \{short h1, h2;\} FLT;/',
+			'/typedef struct \{short : 16, : 16;\} FLT;/',
 			'/(typedef enum \{E_INFINITE = 1, E_NAN, E_NORMAL, E_SUBNORMAL, E_ZERO\} E_CLASS;)/'
 		),array(
 			'/* Converted to FLT using '.basename(__FILE__).' v'.FLT_VERSION.' on '.gmdate('c').' */',
@@ -425,6 +426,44 @@ function get_token_extent($location) {
 		}
 	}
 	return array($line, $min, $max);
+}
+
+// Gets the value of an ASCII character constant, e.g. 'A', '\n', '\042', or '\x41', otherwise false
+function character_constant_value($token) {
+	$escapes = array('n' => 10, 't' => 9, 'r' => 13, 'a' => 7, 'b' => 8, 'f' => 12, 'v' => 11, '\\' => 92, '\'' => 39, '"' => 34, '?' => 63);
+	$value = false;
+	if (preg_match('/^\'([^\\\\\'])\'$/', $token, $matches))
+		$value = ord($matches[1]);
+	else if (preg_match('/^\'\\\\([0-7]{1,3})\'$/', $token, $matches))
+		$value = octdec($matches[1]);
+	else if (preg_match('/^\'\\\\x([0-9a-fA-F]{1,2})\'$/', $token, $matches))
+		$value = hexdec($matches[1]);
+	else if (preg_match('/^\'\\\\([ntrabfv\\\\\'"?])\'$/', $token, $matches))
+		$value = $escapes[$matches[1]];
+	return $value !== false && $value < 128 ? $value : false;
+}
+
+// Gets the length of an initializer, up to the next comma, semicolon, or closing brace, outside parentheses and quotes
+function get_initializer_length($input, $start) {
+	$level = 0;
+	$limit = strlen($input);
+	for ($i = $start; $i < $limit; ++$i) {
+		$c = $input[$i];
+		if ($c == '"' || $c == '\'') {
+			// Skip to the closing quote
+			for (++$i; $i < $limit && $input[$i] != $c; ++$i)
+				if ($input[$i] == '\\')
+					++$i;
+		} else if ($c == '(' || $c == '[' || $c == '{')
+			++$level;
+		else if ($c == ')' || $c == ']' || $c == '}') {
+			if (!$level)
+				break;
+			--$level;
+		} else if (($c == ',' || $c == ';') && !$level)
+			break;
+	}
+	return $i - $start;
 }
 
 // Can get simple tokens, e.g. numbers and variables
@@ -575,6 +614,42 @@ function process_initializer(&$lines, $message, &$modified, &$initializers) {
 			} else if (!isset($initializers[$l]))
 				// Can find anything? Might be on the next line.
 				merge_next_line($lines, $modified, $l);
+		}
+	} else
+		process_unhandled($message);
+}
+
+function process_integer_initializer(&$lines, $message, &$modified, &$initializers) {
+	if (count($message->locations) == 1) {
+		list($l, $start, $finish) = get_token_extent($message->locations[0]);
+		// Convert every integer initializer on the line in the same pass, as for process_initializer
+		if (!in_array($l, $modified) || isset($initializers[$l])) {
+			$line = $lines[$l];
+			$token = rtrim(substr($line, $start, get_initializer_length($line, $start)));
+			if ($token != '') {
+				$value = $fn = '';
+				// An integer literal or ASCII character constant is written in decimal, which postprocess converts to an
+				// FLT literal
+				if (preg_match('/^([-+]?)\s*(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([uUlL]*)$/', $token, $matches)) {
+					$value = $matches[1].intval($matches[2], 0);
+					$fn = stripos($matches[3], 'u') !== false ? 'flt_ultof' : 'flt_ltof';
+				} else if (($c = character_constant_value($token)) !== false) {
+					$value = (string)$c;
+					$fn = 'flt_ltof';
+				} else if (preg_match('/^[A-Za-z0-9_\s()+*-]+$/', $token)) {
+					// Only names, numbers, +, -, *, and parentheses, which evaluate as in C for any final passes
+					$value = $token;
+					$fn = 'flt_ltof';
+				}
+				if ($fn != '') {
+					// Replace only this occurrence, after the other messages are processed
+					$initializers[$l][$start] = array($token, $fn.'('.$value.')');
+					if (!in_array($l, $modified))
+						$modified[] = $l;
+				} else
+					process_unhandled($message);
+			} else
+				process_unhandled($message);
 		}
 	} else
 		process_unhandled($message);
