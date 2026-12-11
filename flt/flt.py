@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-    Contents: "FLT" Python source code (c) 2023
+    Contents: "FLT" Python source code (c) 2026
   Repository: https://github.com/Russell-S-Harper/FLT
      Contact: russell.s.harper@gmail.com
 """
@@ -346,52 +346,11 @@ def get_parameters(argv):
 					+ '  - Python v3.8 or later (v3.8+)' + EOL
 					+ '  - the target compiler, e.g. cc65, should support an unsigned 32-bit integer' + EOL
 					+ '    type, e.g. uint32_t' + EOL
-					+ '  - the source code should be ANSI C or later; K&R will NOT be supported!' + EOL
+					+ '  - the source code should be ANSI C or later; K&R is NOT supported!' + EOL
 					+ EOL
 					+ 'Limitations:' + EOL
-					+ '  - FLT corresponds to IEEE 754 single-precision floating point with one sign' + EOL
-					+ '    bit, eight exponent bits, and 24 significand bits (23 explicitly stored).' + EOL
-					+ '  - As well as single-precision floating point, double-precision floating point' + EOL
-					+ '    literals, variables, and functions are also converted to FLT and flt_*. The' + EOL
-					+ '    C standard only specifies that the type double provides at LEAST as much' + EOL
-					+ '    precision as the type float, so this is permitted!' + EOL
-					+ '  - The accuracy of FLT is NOT professional grade and should NOT be used in' + EOL
-					+ '    mission critical applications where errors can have serious consequences!' + EOL
-					+ '  - As well, FLT is NOT optimized for speed or space. It is basically a' + EOL
-					+ '    temporary solution to provide floating point support in C compilers' + EOL
-					+ '    currently lacking it.' + EOL
-					+ "  - Currently gcc v9.0+ '-fdiagnostics-format=json' does not provide enough" + EOL
-					+ '    information to parse certain constructions such as a cast spanning multiple' + EOL
-					+ '    lines, or the scanf example below. It is recommended to thoroughly test the' + EOL
-					+ '    programs after compiling to ensure correct functionality.' + EOL
-					+ '  - Direct integer assignments to floating point like:' + EOL
-					+ '        float f = 0, g = 1, h = 2;' + EOL
-					+ "    aren't handled. Suggest using explicit floating point literals, for example:" + EOL
-					+ '        float f = 0.0, g = 1f, h = 2e0;' + EOL
-					+ '    This is recommended best practice anyway and avoids conversion warnings in' + EOL
-					+ '    some compilers.' + EOL
-					+ '  - I/O functions are limited in how many float parameters can be specified in' + EOL
-					+ '    a single function call. For *printf, up to 15 "%e"/"%E" & five "%f"/"%F"' + EOL
-					+ '    parameters, and for *scanf, up to five parameters of any format can be' + EOL
-					+ '    specified.' + EOL
-					+ '  - Some expressions involving *scanf may behave differently in FLT. In' + EOL
-					+ '    particular, constructions like:' + EOL
-					+ '        if (1 == scanf("%10f", &f)) { ... }' + EOL
-					+ '    will be converted to incorrect code. The "1 ==" is problematic so rather' + EOL
-					+ '    than trying to support this construction, suggest revising to something' + EOL
-					+ '    like:' + EOL
-					+ '        if (scanf("%10f", &f) == 1) { ... }' + EOL
-					+ '  - Also note that FLT parameters in *scanf are handled as strings with reduced' + EOL
-					+ '    criteria with respect to what is valid or not. So a call like:' + EOL
-					+ '        sscanf("X Y Z", "%f %f %f", ...);' + EOL
-					+ '    may return 3 indicating three "matches". A workaround is to use !isnan()' + EOL
-					+ '    on each variable to confirm if it is valid.' + EOL
-					+ '  - Similar to above, FLT parameters in *printf are also handled as strings, so' + EOL
-					+ '    padding is restricted to spaces for FLT values.' + EOL
-					+ '  - The variadic functions vprintf, vscanf, and related are not supported.' + EOL
-					+ '  - The approximations used in atan and exp2 could display some accuracy issues' + EOL
-					+ '    near boundary conditions. This also includes these dependent functions:' + EOL
-					+ '    asin, acos, atan2, exp, exp10, pow, sinh, cosh, and tanh.' + EOL
+					+ '  - See https://github.com/Russell-S-Harper/FLT for additional information' + EOL
+					+ '    including limitations.' + EOL
 					+ EOL
 					+ 'Examples:' + EOL
 					+ "  python3 flt.py -i eg/paranoia.c -o eg/paranoia-flt.c -x '-DNOSIGNAL -DSingle'" + EOL
