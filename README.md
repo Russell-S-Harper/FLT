@@ -7,7 +7,7 @@ FLT brings floating point support to C compilers lacking the capability. It is m
 FLT requirements:
 
 - `gcc` v9.0 or later (v9.0+); uses the `-fdiagnostics-format=json` option
-- `PHP` v7.0 or later (v7.0+)
+- `Python` v3.8 or later (v3.8+), standard library only
 - the target compiler, e.g. `cc65`, should support an unsigned 32-bit integer type, e.g. `uint32_t`
 - the source code should be ANSI C or later; K&R will NOT be supported!
 
@@ -15,14 +15,14 @@ To use FLT in your project:
 
 - clone this repository or download the source code
 - (optional) create a FLT library `«flt-repo»/flt/flt-«target».lib` by compiling the source files `flt-*.c` (see below for an example)
-- convert your C `*.c` with floating point code to FLT `*-flt.c` using the PHP script `flt.php`
+- convert your C `*.c` with floating point code to FLT `*-flt.c` using the Python script `flt.py` (the original PHP script `flt.php`, which requires `PHP` v7.0+, is still included and produces identical output)
 - compile `*-flt.c` as usual
 
 Example to generate `«flt-repo»/flt/eg/averages`:
 
 ```
 	cd «flt-repo»/flt
-	php flt.php -i eg/averages.c -o eg/averages-flt.c
+	python3 flt.py -i eg/averages.c -o eg/averages-flt.c
 	gcc -o eg/averages eg/averages-flt.c flt-*.c
 ```
 
@@ -32,7 +32,7 @@ For the `cc65` suite, you will probably want to do something like this. Assumes 
 
 ```
 	cd «flt-repo»/flt
-	php flt.php -i eg/averages.c -o eg/averages-flt.c -x '-I «cc65-repo»/cc65/include'
+	python3 flt.py -i eg/averages.c -o eg/averages-flt.c -x '-I «cc65-repo»/cc65/include'
 	cc65 -t «target» eg/averages-flt.c
 	ca65 -t «target» eg/averages-flt.s
 	ld65 -o eg/averages -t «target» eg/averages-flt.o flt-«target».lib -L «cc65-repo»/cc65/lib «target».lib
@@ -44,7 +44,7 @@ To compile `«flt-repo»/flt/eg/paranoia.c` using `gcc` (it is probably too big 
 
 ```
 	cd «flt-repo»/flt
-	php flt.php -i eg/paranoia.c -o eg/paranoia-flt.c -x '-DNOSIGNAL -DSingle'
+	python3 flt.py -i eg/paranoia.c -o eg/paranoia-flt.c -x '-DNOSIGNAL -DSingle'
 	gcc -o eg/paranoia eg/paranoia-flt.c flt-*.c
 ```
 
@@ -86,7 +86,7 @@ Be sure to adhere to the licensing terms provided in this and other repositories
 
 ## How It Works
 
-Versions of `gcc` v9.0+ have an option `-fdiagnostics-format=json` to output errors and warnings in JSON. The JSON indicates exactly where the issues are including error messages, line numbers, and column positions. With a bit of substitution hocus-pocus to deliberately generate errors, it is possible to use `gcc` and `PHP` to parse the source code and determine where to substitute FLT code!
+Versions of `gcc` v9.0+ have an option `-fdiagnostics-format=json` to output errors and warnings in JSON. The JSON indicates exactly where the issues are including error messages, line numbers, and column positions. With a bit of substitution hocus-pocus to deliberately generate errors, it is possible to use `gcc` and `Python` to parse the source code and determine where to substitute FLT code!
 
 ## Inspiration
 
