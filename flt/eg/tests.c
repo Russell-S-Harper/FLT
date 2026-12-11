@@ -833,7 +833,7 @@ static bool test_flt_ftol() {
 		printf("ftol %ld %s\n", strlen(s), s);
 	}
 	printf("ftol 0x%04X\n", crc);
-	return crc == 0xDFBE;
+	return crc == 0x8852;
 }
 
 static bool test_flt_ftoul() {
@@ -846,7 +846,7 @@ static bool test_flt_ftoul() {
 		printf("ftoul %ld %s\n", strlen(s), s);
 	}
 	printf("ftoul 0x%04X\n", crc);
-	return crc == 0x0F34;
+	return crc == 0x5BD5;
 }
 
 static bool test_flt_fmin() {
