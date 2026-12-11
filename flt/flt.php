@@ -98,52 +98,11 @@ function get_parameters($argc, $argv) {
 					"  - PHP v7.0 or later (v7.0+)".PHP_EOL.
 					"  - the target compiler, e.g. cc65, should support an unsigned 32-bit integer".PHP_EOL.
 					"    type, e.g. uint32_t".PHP_EOL.
-					"  - the source code should be ANSI C or later; K&R will NOT be supported!".PHP_EOL.
+					"  - the source code should be ANSI C or later; K&R is NOT supported!".PHP_EOL.
 					PHP_EOL.
 					"Limitations:".PHP_EOL.
-					"  - FLT corresponds to IEEE 754 single-precision floating point with one sign".PHP_EOL.
-					"    bit, eight exponent bits, and 24 significand bits (23 explicitly stored).".PHP_EOL.
-					"  - As well as single-precision floating point, double-precision floating point".PHP_EOL.
-					"    literals, variables, and functions are also converted to FLT and flt_*. The".PHP_EOL.
-					"    C standard only specifies that the type double provides at LEAST as much".PHP_EOL.
-					"    precision as the type float, so this is permitted!".PHP_EOL.
-					"  - The accuracy of FLT is NOT professional grade and should NOT be used in".PHP_EOL.
-					"    mission critical applications where errors can have serious consequences!".PHP_EOL.
-					"  - As well, FLT is NOT optimized for speed or space. It is basically a".PHP_EOL.
-					"    temporary solution to provide floating point support in C compilers".PHP_EOL.
-					"    currently lacking it.".PHP_EOL.
-					"  - Currently gcc v9.0+ '-fdiagnostics-format=json' does not provide enough".PHP_EOL.
-					"    information to parse certain constructions such as a cast spanning multiple".PHP_EOL.
-					"    lines, or the scanf example below. It is recommended to thoroughly test the".PHP_EOL.
-					"    programs after compiling to ensure correct functionality.".PHP_EOL.
-					"  - Direct integer assignments to floating point like:".PHP_EOL.
-					"        float f = 0, g = 1, h = 2;".PHP_EOL.
-					"    aren't handled. Suggest using explicit floating point literals, for example:".PHP_EOL.
-					"        float f = 0.0, g = 1f, h = 2e0;".PHP_EOL.
-					"    This is recommended best practice anyway and avoids conversion warnings in".PHP_EOL.
-					"    some compilers.".PHP_EOL.
-					"  - I/O functions are limited in how many float parameters can be specified in".PHP_EOL.
-					"    a single function call. For *printf, up to 15 \"%e\"/\"%E\" & five \"%f\"/\"%F\"".PHP_EOL.
-					"    parameters, and for *scanf, up to five parameters of any format can be".PHP_EOL.
-					"    specified.".PHP_EOL.
-					"  - Some expressions involving *scanf may behave differently in FLT. In".PHP_EOL.
-					"    particular, constructions like:".PHP_EOL.
-					"        if (1 == scanf(\"%10f\", &f)) { ... }".PHP_EOL.
-					"    will be converted to incorrect code. The \"1 ==\" is problematic so rather".PHP_EOL.
-					"    than trying to support this construction, suggest revising to something".PHP_EOL.
-					"    like:".PHP_EOL.
-					"        if (scanf(\"%10f\", &f) == 1) { ... }".PHP_EOL.
-					"  - Also note that FLT parameters in *scanf are handled as strings with reduced".PHP_EOL.
-					"    criteria with respect to what is valid or not. So a call like:".PHP_EOL.
-					"        sscanf(\"X Y Z\", \"%f %f %f\", ...);".PHP_EOL.
-					"    may return 3 indicating three \"matches\". A workaround is to use !isnan()".PHP_EOL.
-					"    on each variable to confirm if it is valid.".PHP_EOL.
-					"  - Similar to above, FLT parameters in *printf are also handled as strings, so".PHP_EOL.
-					"    padding is restricted to spaces for FLT values.".PHP_EOL.
-					"  - The variadic functions vprintf, vscanf, and related are not supported.".PHP_EOL.
-					"  - The approximations used in atan and exp2 could display some accuracy issues".PHP_EOL.
-					"    near boundary conditions. This also includes these dependent functions:".PHP_EOL.
-					"    asin, acos, atan2, exp, exp10, pow, sinh, cosh, and tanh.".PHP_EOL.
+					"  - See https://github.com/Russell-S-Harper/FLT for additional information".PHP_EOL.
+					"    including limitations.".PHP_EOL.
 					PHP_EOL.
 					"Examples:".PHP_EOL.
 					"  php flt.php -i eg/paranoia.c -o eg/paranoia-flt.c -x '-DNOSIGNAL -DSingle'".PHP_EOL.

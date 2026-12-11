@@ -15,7 +15,7 @@ To use FLT in your project:
 
 - clone this repository or download the source code
 - (optional) create a FLT library `«flt-repo»/flt/flt-«target».lib` by compiling the source files `flt-*.c` (see below for an example)
-- convert your C `*.c` with floating point code to FLT `*-flt.c` using the Python script `flt.py` (the original PHP script `flt.php`, which requires `PHP` v7.0+, is still included and produces identical output)
+- convert your C `*.c` with floating point code to FLT `*-flt.c` using the Python script `flt.py`
 - compile `*-flt.c` as usual
 
 Example to generate `«flt-repo»/flt/eg/averages`:
@@ -38,7 +38,16 @@ For the `cc65` suite, you will probably want to do something like this. Assumes 
 	ld65 -o eg/averages -t «target» eg/averages-flt.o flt-«target».lib -L «cc65-repo»/cc65/lib «target».lib
 ```
 
-Because `flt.py` uses `gcc` to read the `cc65` headers, pass it the macros `cc65` predefines for the target as `«target-macros»`, so it sees the same declarations, e.g. `-D__C64__ -D__CBM__` for `c64`, `-D__CX16__ -D__CBM__` for `cx16`, `-D__APPLE2__ -D__APPLE2ENH__` for `apple2enh`, and `-D__ATARI__` for `atari`. `«flt-repo»/flt/eg/build-cc65` finds them automatically by preprocessing a probe with `cc65`.
+Because `flt.py` uses `gcc` to read the `cc65` headers, pass it the macros `cc65` predefines for the target as `«target-macros»`, so it sees the same declarations:
+
+| Target | Macros |
+|---|---|
+| `apple2enh` | `-D__APPLE2__ -D__APPLE2ENH__` |
+| `atari` | `-D__ATARI__` |
+| `c64` | `-D__C64__ -D__CBM__` |
+| `cx16` | `-D__CX16__ -D__CBM__` |
+
+Note that when you build with `«flt-repo»/flt/eg/build-cc65`, it finds the macros corresponding to the target automatically by preprocessing a probe with `cc65`.
 
 Another interesting example is `«flt-repo»/flt/eg/paranoia.c` adapted by [Sumner & Gay](https://people.math.sc.edu/Burkardt/c_src/paranoia/paranoia.html). Building and running this will demonstrate that FLT passes Kahan's classic floating-point stress test without a single reported flaw or defect.
 
